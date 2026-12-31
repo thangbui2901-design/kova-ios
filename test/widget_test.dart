@@ -1,0 +1,65 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kova/data/repositories/finance_repository.dart';
+import 'package:kova/data/services/biometric_auth_service.dart';
+import 'package:kova/data/services/local_vault_service.dart';
+import 'package:kova/data/services/secure_crypto_service.dart';
+import 'package:kova/main.dart';
+import 'package:kova/ui/core/state/kova_view_model.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  testWidgets('KovaApp boots to Splash/Lock screen and unlocks to Home tab', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final crypto = SecureCryptoService(memoryStoreForTests: {});
+    final vault = LocalVaultService(crypto: crypto, prefsForTests: prefs);
+    final repo = FinanceRepository(
+      vaultService: vault,
+      cryptoService: crypto,
+      biometricService: BiometricAuthService(),
+    );
+    final vm = KovaViewModel(repository: repo);
+    await vm.initialize();
+
+    tester.view.physicalSize = const Size(398, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(KovaApp(viewModel: vm));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    // Splash displays KOVA wordmark
+    expect(find.text('KOVA'), findsOneWidget);
+
+    // Advance past 1.32s splash phase -> Login Greeting + Metal Card appear
+    await tester.pump(const Duration(milliseconds: 1450));
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('Bui Duc Thang'), findsOneWidget);
+    expect(find.text('Đăng nhập'), findsOneWidget);
+
+    // Enter default password '123456' and unlock vault
+    await tester.enterText(find.byType(TextField), '123456');
+    await tester.tap(find.text('Đăng nhập'));
+    await tester.pump(const Duration(milliseconds: 900));
+
+    expect(vm.isLocked, isFalse);
+    expect(find.text('Tổng số dư khả dụng'), findsOneWidget);
+
+    // Navigate across all 4 tabs and verify zero layout overflows
+    await tester.tap(find.text('Số liệu'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Lịch chi tiêu'), findsOneWidget);
+
+    await tester.tap(find.text('Thẻ ví'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('VIB Platinum'), findsOneWidget);
+
+    await tester.tap(find.text('Quỹ'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Quỹ & Hạn mức'), findsOneWidget);
+  });
+}

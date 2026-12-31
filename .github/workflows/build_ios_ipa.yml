@@ -1,0 +1,73 @@
+name: Build Kova iOS IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: 'Tên phiên bản gắn vào tên file IPA (vd: 1.0.0)'
+        required: false
+        default: '1.0.0'
+
+jobs:
+  build-ios-ipa:
+    name: Build iOS Release IPA (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout Kova repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter (stable 3.50.4)
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.4'
+          channel: 'stable'
+          cache: true
+
+      - name: Verify Flutter & Xcode versions
+        run: |
+          flutter --version
+          xcodebuild -version
+
+      - name: Install Dart & Flutter dependencies
+        run: flutter pub get
+
+      - name: Run static analysis & unit/widget tests
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build iOS Release (unsigned .app)
+        run: flutter build ios --release --no-codesign
+
+      - name: Package Runner.app into installable Kova .ipa
+        env:
+          APP_VER: ${{ github.event.inputs.version_tag || '1.0.0' }}
+        run: |
+          set -euo pipefail
+          rm -rf build/ipa_out Payload
+          mkdir -p build/ipa_out Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -r -9 "build/ipa_out/Kova-iOS-v${APP_VER}.ipa" Payload
+          rm -rf Payload
+          ls -lh build/ipa_out/
+
+      - name: Upload Kova iOS IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kova-iOS-IPA
+          path: build/ipa_out/*.ipa
+          retention-days: 30
+
+      - name: Write install summary
+        run: |
+          {
+            echo "### ✅ Kova iOS IPA đã build thành công!"
+            echo ""
+            echo "1. Tải file **Kova-iOS-IPA** ở mục **Artifacts** bên dưới."
+            echo "2. Giải nén lấy file \`Kova-iOS-v*.ipa\`."
+            echo "3. Cài thẳng lên iPhone qua **Sideloadly** (Windows/macOS), **AltStore / SideStore**, hoặc **TrollStore** bằng Apple ID miễn phí (không cần tài khoản Developer \$99)."
+          } >> "$GITHUB_STEP_SUMMARY"

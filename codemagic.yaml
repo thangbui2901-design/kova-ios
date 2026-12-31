@@ -1,0 +1,24 @@
+workflows:
+  kova-ios-unsigned-ipa:
+    name: Kova iOS Unsigned IPA
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+    scripts:
+      - name: Get Flutter dependencies
+        script: flutter pub get
+      - name: Run static analysis and tests
+        script: |
+          flutter analyze
+          flutter test
+      - name: Build iOS Release (no codesign)
+        script: flutter build ios --release --no-codesign
+      - name: Package unsigned IPA
+        script: |
+          mkdir -p Payload build/ipa_out
+          cp -R build/ios/iphoneos/Runner.app Payload/Runner.app
+          zip -r -9 build/ipa_out/Kova-iOS.ipa Payload
+    artifacts:
+      - build/ipa_out/*.ipa
