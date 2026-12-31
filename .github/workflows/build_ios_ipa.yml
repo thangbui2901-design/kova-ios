@@ -9,12 +9,21 @@ on:
         description: 'Tên phiên bản gắn vào tên file IPA (vd: 1.0.0)'
         required: false
         default: '1.0.0'
+      runner:
+        description: 'Máy ảo macOS chạy build'
+        required: false
+        default: 'macos-15-intel'
+        type: choice
+        options:
+          - macos-15-intel
+          - macos-15
+          - macos-26
 
 jobs:
   build-ios-ipa:
     name: Build iOS Release IPA (macOS)
-    runs-on: macos-latest
-    timeout-minutes: 25
+    runs-on: ${{ github.event.inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 30
 
     steps:
       - name: Checkout Kova repository
