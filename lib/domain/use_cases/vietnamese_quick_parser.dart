@@ -48,7 +48,10 @@ class VietnameseQuickParser {
   );
   static final RegExp _plainNumRegex = RegExp(r'(\d{4,})');
 
-  ParsedQuickInput parse(String raw) {
+  ParsedQuickInput parse(
+    String raw, {
+    List<WalletAccount> availableWallets = const [],
+  }) {
     final lower = raw.toLowerCase().trim();
     var amount = 0;
 
@@ -83,28 +86,39 @@ class VietnameseQuickParser {
       type = TransactionType.expense;
       if (RegExp(r'grab|be\b|xanh sm|xăng|xe|taxi|gửi xe|petrol').hasMatch(lower)) {
         category = CategoryId.transport;
-      } else if (RegExp(r'mua|áo|quần|uniqlo|giày|shopee|lazada|tiki').hasMatch(lower)) {
+      } else if (RegExp(r'mua|áo|quần|uniqlo|giày|shopee|lazada|tiki|apple store').hasMatch(lower)) {
         category = CategoryId.shopping;
-      } else if (RegExp(r'điện|nước|wifi|nhà|evn|icloud|internet|4g|cước').hasMatch(lower)) {
+      } else if (RegExp(r'điện|nước|wifi|nhà|evn|icloud|internet|4g|cước|chatgpt|claude').hasMatch(lower)) {
         category = CategoryId.bills;
-      } else if (RegExp(r'phim|cgv|spotify|netflix|game|nhạc|du lịch|karaoke').hasMatch(lower)) {
+      } else if (RegExp(r'phim|cgv|spotify|netflix|youtube|game|nhạc|du lịch|karaoke|steam').hasMatch(lower)) {
         category = CategoryId.fun;
       } else {
         category = CategoryId.food;
       }
     }
 
+    // Match user's real wallets dynamically first, then common wallet aliases
     String? walletId;
-    if (lower.contains('momo')) {
-      walletId = 'momo';
-    } else if (RegExp(r'\bvib\b|thẻ tín dụng|tín dụng|thẻ').hasMatch(lower)) {
-      walletId = 'vib';
-    } else if (RegExp(r'\bvcb\b|vietcombank|bank|ngân hàng').hasMatch(lower)) {
-      walletId = 'vcb';
-    } else if (RegExp(r'tiền mặt|\bcash\b|\btm\b').hasMatch(lower)) {
-      walletId = 'cash';
-    } else if (RegExp(r'tiết kiệm|\btk\b').hasMatch(lower)) {
-      walletId = 'save';
+    for (final w in availableWallets) {
+      final wName = w.name.toLowerCase();
+      final wBadge = w.badge.toLowerCase();
+      if (lower.contains(wName) ||
+          (wBadge.length >= 2 &&
+              RegExp('\\b${RegExp.escape(wBadge)}\\b').hasMatch(lower))) {
+        walletId = w.id;
+        break;
+      }
+    }
+    if (walletId == null) {
+      if (lower.contains('momo')) {
+        walletId = 'momo';
+      } else if (RegExp(r'\bvib\b|thẻ tín dụng|tín dụng|thẻ').hasMatch(lower)) {
+        walletId = 'vib';
+      } else if (RegExp(r'\bvcb\b|vietcombank|bank|ngân hàng').hasMatch(lower)) {
+        walletId = 'vcb';
+      } else if (RegExp(r'tiền mặt|\bcash\b|\btm\b').hasMatch(lower)) {
+        walletId = 'cash';
+      }
     }
 
     var note = raw
@@ -117,7 +131,7 @@ class VietnameseQuickParser {
           '',
         )
         .replaceAll(
-          RegExp(r'\b(momo|vib|vcb|vietcombank|cash|tiền mặt)\b', caseSensitive: false),
+          RegExp(r'\b(momo|vib|vcb|vietcombank|techcombank|tcb|mbbank|tpbank|zalopay|cash|tiền mặt)\b', caseSensitive: false),
           '',
         )
         .replaceAll(RegExp(r'\s+'), ' ')
@@ -145,8 +159,23 @@ class VietnameseQuickParser {
     if (lower.contains('spotify')) {
       return const DetectedBrand(logoKey: 'spotify', colorValue: 0xFF1DB954);
     }
+    if (lower.contains('netflix')) {
+      return const DetectedBrand(logoKey: 'netflix', colorValue: 0xFF141414);
+    }
+    if (RegExp(r'youtube|yt premium').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'youtube', colorValue: 0xFFFF0000);
+    }
     if (lower.contains('icloud')) {
-      return const DetectedBrand(logoKey: 'icloud', colorValue: 0xFF0284C7);
+      return const DetectedBrand(logoKey: 'icloud', colorValue: 0xFF0A84FF);
+    }
+    if (RegExp(r'apple|app store|macbook|iphone|ipad').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'apple', colorValue: 0xFF1C1C1E);
+    }
+    if (RegExp(r'shopee|shopeefood').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'shopee', colorValue: 0xFFEE4D2D);
+    }
+    if (lower.contains('lazada')) {
+      return const DetectedBrand(logoKey: 'lazada', colorValue: 0xFF0F146D);
     }
     if (lower.contains('uniqlo')) {
       return const DetectedBrand(logoKey: 'uniqlo', colorValue: 0xFFE60012);
@@ -154,16 +183,37 @@ class VietnameseQuickParser {
     if (lower.contains('grab')) {
       return const DetectedBrand(logoKey: 'grab', colorValue: 0xFF00B14F);
     }
-    if (RegExp(r'highlands|cà phê|cafe|coffee|phúc long|starbucks').hasMatch(lower)) {
-      return const DetectedBrand(logoKey: 'highlands', colorValue: 0xFF8B1E2D);
+    if (RegExp(r'xanh sm|gsm').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'xanhsm', colorValue: 0xFF00B5AD);
     }
-    if (RegExp(r'cgv|phim|lotte cinema|galaxy').hasMatch(lower)) {
-      return const DetectedBrand(logoKey: 'cgv', colorValue: 0xFFDC2626);
+    if (lower.contains('starbucks')) {
+      return const DetectedBrand(logoKey: 'starbucks', colorValue: 0xFF00704A);
     }
-    if (RegExp(r'điện|evn|wifi|internet').hasMatch(lower)) {
+    if (RegExp(r'highlands|phúc long|cà phê|cafe|coffee').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'highlands', colorValue: 0xFFB22830);
+    }
+    if (RegExp(r'cgv|lotte cinema|galaxy|phim').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'cgv', colorValue: 0xFFE71A0F);
+    }
+    if (RegExp(r'chatgpt|openai|claude|gemini').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'ai', colorValue: 0xFF10A37F);
+    }
+    if (lower.contains('momo')) {
+      return const DetectedBrand(logoKey: 'momo', colorValue: 0xFFA50064);
+    }
+    if (lower.contains('zalopay')) {
+      return const DetectedBrand(logoKey: 'zalopay', colorValue: 0xFF0068FF);
+    }
+    if (RegExp(r'vietcombank|\bvcb\b').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'vcb', colorValue: 0xFF007B40);
+    }
+    if (RegExp(r'techcombank|\btcb\b').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'tcb', colorValue: 0xFFE11D48);
+    }
+    if (RegExp(r'điện|evn|wifi|internet|fpt|viettel').hasMatch(lower)) {
       return const DetectedBrand(logoKey: 'evn', colorValue: 0xFF1D4ED8);
     }
-    if (RegExp(r'winmart|siêu thị|coop|bhx|bách hóa').hasMatch(lower)) {
+    if (RegExp(r'winmart|siêu thị|coop|bhx|bách hóa|aeon').hasMatch(lower)) {
       return const DetectedBrand(logoKey: 'cart', colorValue: 0xFFEA580C);
     }
     if (RegExp(r'xăng|petrolimex|pvoil').hasMatch(lower)) {

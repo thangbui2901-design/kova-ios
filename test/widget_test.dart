@@ -9,7 +9,7 @@ import 'package:kova/ui/core/state/kova_view_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('KovaApp boots to Splash/Lock screen and unlocks to Home tab', (
+  testWidgets('KovaApp boots cleanly with empty vault across Splash, Login, and all 4 tabs', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -30,36 +30,38 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(KovaApp(viewModel: vm));
-    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump(const Duration(milliseconds: 700));
 
     // Splash displays KOVA wordmark
     expect(find.text('KOVA'), findsOneWidget);
 
-    // Advance past 1.32s splash phase -> Login Greeting + Metal Card appear
-    await tester.pump(const Duration(milliseconds: 1450));
-    await tester.pump(const Duration(milliseconds: 600));
+    // Advance past 1.55s splash phase -> Login Greeting + Metal Card appear
+    await tester.pump(const Duration(milliseconds: 1100));
+    await tester.pump(const Duration(milliseconds: 850));
     expect(find.text('Bui Duc Thang'), findsOneWidget);
     expect(find.text('Đăng nhập'), findsOneWidget);
 
     // Enter default password '123456' and unlock vault
     await tester.enterText(find.byType(TextField), '123456');
     await tester.tap(find.text('Đăng nhập'));
-    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump(const Duration(milliseconds: 800));
 
     expect(vm.isLocked, isFalse);
     expect(find.text('Tổng số dư khả dụng'), findsOneWidget);
+    expect(find.text('Thêm ví hoặc thẻ ngân hàng'), findsOneWidget);
 
-    // Navigate across all 4 tabs and verify zero layout overflows
+    // Navigate across all 4 tabs and verify zero layout overflows on clean empty vault
     await tester.tap(find.text('Số liệu'));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Lịch chi tiêu'), findsOneWidget);
 
     await tester.tap(find.text('Thẻ ví'));
-    await tester.pump(const Duration(milliseconds: 400));
-    expect(find.text('VIB Platinum'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Chưa có thẻ hoặc ví nào'), findsOneWidget);
 
     await tester.tap(find.text('Quỹ'));
-    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Quỹ & Hạn mức'), findsOneWidget);
   });
 }

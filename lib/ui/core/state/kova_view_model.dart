@@ -27,10 +27,19 @@ class KovaViewModel extends ChangeNotifier {
   KovaViewModel({
     required this._repository,
     VietnameseQuickParser? parser,
-  }) : _parser = parser ?? const VietnameseQuickParser();
+  }) : _parser = parser ?? const VietnameseQuickParser() {
+    final now = DateTime.now();
+    _selectedYear = now.year;
+    _selectedMonth = now.month;
+    _activeCalDay = now.day;
+  }
 
   final FinanceRepository _repository;
   final VietnameseQuickParser _parser;
+
+  int _idSeq = 0;
+  String _nextId(String prefix) =>
+      '${prefix}_${DateTime.now().microsecondsSinceEpoch}_${++_idSeq}';
 
   VaultSnapshot _vault = LocalVaultDefaults.initial;
   VaultSnapshot get vault => _vault;
@@ -41,13 +50,19 @@ class KovaViewModel extends ChangeNotifier {
   bool _isLocked = true;
   bool get isLocked => _isLocked;
 
+  bool _isUsingDefaultPassword = true;
+  bool get isUsingDefaultPassword => _isUsingDefaultPassword;
+
   int _splashReplayToken = 0;
   int get splashReplayToken => _splashReplayToken;
 
   int _activeTab = 0;
   int get activeTab => _activeTab;
 
-  int _selectedMonth = 12;
+  late int _selectedYear;
+  int get selectedYear => _selectedYear;
+
+  late int _selectedMonth;
   int get selectedMonth => _selectedMonth;
 
   bool _isPrivate = false;
@@ -65,7 +80,7 @@ class KovaViewModel extends ChangeNotifier {
   CategoryId? _activePulseCategory;
   CategoryId? get activePulseCategory => _activePulseCategory;
 
-  int _activeWalletStackIdx = 2;
+  int _activeWalletStackIdx = 0;
   int get activeWalletStackIdx => _activeWalletStackIdx;
 
   StatsSegment _statsSegment = StatsSegment.expense;
@@ -74,7 +89,7 @@ class KovaViewModel extends ChangeNotifier {
   int? _scrubIndex;
   int? get scrubIndex => _scrubIndex;
 
-  int _activeCalDay = 22;
+  late int _activeCalDay;
   int get activeCalDay => _activeCalDay;
 
   bool _editingBudgets = false;
@@ -93,9 +108,6 @@ class KovaViewModel extends ChangeNotifier {
   int _confettiTick = 0;
   int get confettiTick => _confettiTick;
 
-  int _themeRippleTick = 0;
-  int get themeRippleTick => _themeRippleTick;
-
   String? _toastMessage;
   String? get toastMessage => _toastMessage;
 
@@ -111,41 +123,68 @@ class KovaViewModel extends ChangeNotifier {
   Map<CategoryId, int> get budgets => _vault.budgets;
   List<SavingGoal> get goals => _vault.goals;
   List<RecurringBill> get recurringBills => _vault.recurringBills;
-  List<DailySpendPoint> get dailyCurve => _vault.dailyCurve;
-  List<int> get calendarSpendK => _vault.calendarSpendK;
   VietnameseQuickParser get parser => _parser;
 
   Future<void> initialize() async {
     _vault = await _repository.loadVault();
+    _isUsingDefaultPassword = await _repository.isUsingDefaultPassword();
     _isPrivate = _vault.settings.hideBalanceByDefault;
-    if (_activeWalletStackIdx >= _vault.wallets.length) {
-      _activeWalletStackIdx = _vault.wallets.isEmpty
-          ? 0
-          : _vault.wallets.length - 1;
-    }
+    _clampWalletStackIndex();
     _isInitialized = true;
     notifyListeners();
   }
 
-  // Computed metrics
-  int get totalBalance {
-    final raw = _vault.wallets.fold<int>(0, (s, w) => s + w.balance);
-    return _selectedMonth == 11 ? (raw * 0.88).round() : raw;
+  void _clampWalletStackIndex() {
+    if (_vault.wallets.isEmpty) {
+      _activeWalletStackIdx = 0;
+    } else if (_activeWalletStackIdx >= _vault.wallets.length) {
+      _activeWalletStackIdx = _vault.wallets.length - 1;
+    }
   }
 
-  int get totalIncome {
-    final raw = _vault.transactions
-        .where((t) => t.type == TransactionType.income)
-        .fold<int>(0, (s, t) => s + t.amount);
-    return _selectedMonth == 11 ? (raw * 0.91).round() : raw;
+  // Real date & month calculations
+  int get daysInSelectedMonth =>
+      DateTime(_selectedYear, _selectedMonth + 1, 0).day;
+
+  int get elapsedMonthPercent {
+    final now = DateTime.now();
+    if (_selectedYear < now.year ||
+        (_selectedYear == now.year && _selectedMonth < now.month)) {
+      return 100;
+    }
+    if (_selectedYear > now.year ||
+        (_selectedYear == now.year && _selectedMonth > now.month)) {
+      return 0;
+    }
+    return ((now.day / daysInSelectedMonth) * 100).round().clamp(1, 100);
   }
 
-  int get totalExpense {
-    final raw = _vault.transactions
-        .where((t) => t.type == TransactionType.expense)
-        .fold<int>(0, (s, t) => s + t.amount);
-    return _selectedMonth == 11 ? (raw * 1.14).round() : raw;
+  int get remainingDaysInMonth {
+    final now = DateTime.now();
+    if (_selectedYear == now.year && _selectedMonth == now.month) {
+      return (daysInSelectedMonth - now.day + 1).clamp(1, 31);
+    }
+    return daysInSelectedMonth;
   }
+
+  /// Transactions strictly belonging to the selected month/year.
+  List<FinanceTransaction> get monthTransactions {
+    return _vault.transactions.where((t) {
+      final dt = t.createdAt;
+      return dt.year == _selectedYear && dt.month == _selectedMonth;
+    }).toList();
+  }
+
+  int get totalBalance =>
+      _vault.wallets.fold<int>(0, (sum, w) => sum + w.balance);
+
+  int get totalIncome => monthTransactions
+      .where((t) => t.type == TransactionType.income)
+      .fold<int>(0, (s, t) => s + t.amount);
+
+  int get totalExpense => monthTransactions
+      .where((t) => t.type == TransactionType.expense)
+      .fold<int>(0, (s, t) => s + t.amount);
 
   int get netSavings => totalIncome - totalExpense;
 
@@ -153,15 +192,15 @@ class KovaViewModel extends ChangeNotifier {
       _vault.budgets.values.fold<int>(0, (sum, value) => sum + value);
 
   int get dailySafeSpend {
+    if (totalBudget <= 0) return 0;
     final remain = totalBudget - totalExpense;
-    return remain <= 0 ? 0 : (remain / 10).round();
+    return remain <= 0 ? 0 : (remain / remainingDaysInMonth).round();
   }
 
   int spentByCategory(CategoryId id) {
-    final raw = _vault.transactions
+    return monthTransactions
         .where((t) => t.type == TransactionType.expense && t.categoryId == id)
         .fold<int>(0, (s, t) => s + t.amount);
-    return _selectedMonth == 11 ? (raw * 1.14).round() : raw;
   }
 
   List<CategoryStat> get expenseCategoryStats {
@@ -173,22 +212,89 @@ class KovaViewModel extends ChangeNotifier {
       CategoryId.fun,
     ];
     final list = expenseCats.map((c) {
-      final count = _vault.transactions
+      final items = monthTransactions
           .where((t) => t.type == TransactionType.expense && t.categoryId == c)
-          .length;
+          .toList();
+      final total = items.fold<int>(0, (s, t) => s + t.amount);
       return CategoryStat(
         category: c,
-        totalAmount: spentByCategory(c),
-        count: count,
+        totalAmount: total,
+        count: items.length,
       );
     }).toList();
     list.sort((a, b) => b.totalAmount.compareTo(a.totalAmount));
     return list;
   }
 
+  /// Dynamically computed per-day spend (in VND) for the selected month calendar.
+  List<int> get calendarDailySpendVnd {
+    final days = daysInSelectedMonth;
+    final buckets = List<int>.filled(days, 0);
+    for (final tx in monthTransactions) {
+      if (tx.type != TransactionType.expense) continue;
+      final d = tx.createdAt.day;
+      if (d >= 1 && d <= days) {
+        buckets[d - 1] += tx.amount;
+      }
+    }
+    return buckets;
+  }
+
+  /// Titles of transactions on a specific day of the selected month.
+  String calendarSummaryForDay(int day) {
+    final items = monthTransactions
+        .where((t) => t.type == TransactionType.expense && t.createdAt.day == day)
+        .map((t) => t.title)
+        .take(3)
+        .toList();
+    if (items.isEmpty) return 'Không có khoản chi ngày này';
+    return items.join(', ');
+  }
+
+  /// Dynamically computed 8-point area curve across the selected month.
+  List<DailySpendPoint> get dailyCurve {
+    final days = daysInSelectedMonth;
+    final daily = List<int>.filled(days, 0);
+    for (final tx in monthTransactions) {
+      final d = tx.createdAt.day;
+      if (d < 1 || d > days) continue;
+      switch (_statsSegment) {
+        case StatsSegment.expense:
+          if (tx.type == TransactionType.expense) daily[d - 1] += tx.amount;
+        case StatsSegment.income:
+          if (tx.type == TransactionType.income) daily[d - 1] += tx.amount;
+        case StatsSegment.net:
+          daily[d - 1] +=
+              tx.type == TransactionType.income ? tx.amount : -tx.amount;
+      }
+    }
+
+    // Aggregate into 8 evenly spaced intervals for a crisp smooth curve
+    const bucketCount = 8;
+    final points = <DailySpendPoint>[];
+    for (var i = 0; i < bucketCount; i++) {
+      final startDay = ((i * days) / bucketCount).floor() + 1;
+      final endDay = (((i + 1) * days) / bucketCount).floor().clamp(
+        startDay,
+        days,
+      );
+      var sum = 0;
+      for (var d = startDay; d <= endDay; d++) {
+        sum += daily[d - 1];
+      }
+      points.add(
+        DailySpendPoint(
+          dayLabel: endDay.toString().padLeft(2, '0'),
+          amount: sum < 0 ? 0 : sum,
+        ),
+      );
+    }
+    return points;
+  }
+
   List<FinanceTransaction> get filteredTransactions {
     final q = _searchQuery.trim().toLowerCase();
-    return _vault.transactions.where((t) {
+    return monthTransactions.where((t) {
       if (_walletFilterId != null && t.walletId != _walletFilterId) {
         return false;
       }
@@ -210,13 +316,11 @@ class KovaViewModel extends ChangeNotifier {
   }
 
   // Auth commands
-  Future<bool> verifyPassword(String password) async {
-    return _repository.verifyPassword(password);
-  }
+  Future<bool> verifyPassword(String password) =>
+      _repository.verifyPassword(password);
 
-  Future<BiometricAuthStatus> authenticateWithFaceId() {
-    return _repository.authenticateWithFaceId();
-  }
+  Future<BiometricAuthStatus> authenticateWithFaceId() =>
+      _repository.authenticateWithFaceId();
 
   void unlockVault() {
     if (!_isLocked) return;
@@ -234,21 +338,30 @@ class KovaViewModel extends ChangeNotifier {
 
   Future<void> changePassword(String newPassword) async {
     await _repository.changePassword(newPassword);
+    _isUsingDefaultPassword = await _repository.isUsingDefaultPassword();
+    notifyListeners();
     showToast('Đã cập nhật mật khẩu két bảo mật');
   }
 
-  // Navigation & UI controls
+  // Navigation & Month controls
   void setActiveTab(int index) {
     if (_activeTab == index) return;
     _activeTab = index;
     notifyListeners();
   }
 
-  void toggleMonth() {
-    _selectedMonth = _selectedMonth == 12 ? 11 : 12;
+  void setSelectedMonth(int year, int month) {
+    _selectedYear = year;
+    _selectedMonth = month;
     _activePulseCategory = null;
+    _scrubIndex = null;
+    _activeCalDay = _activeCalDay.clamp(1, daysInSelectedMonth);
     notifyListeners();
-    showToast('Đang xem Tháng $_selectedMonth, 2026');
+  }
+
+  void stepMonth(int delta) {
+    final next = DateTime(_selectedYear, _selectedMonth + delta, 1);
+    setSelectedMonth(next.year, next.month);
   }
 
   void togglePrivate() {
@@ -288,7 +401,7 @@ class KovaViewModel extends ChangeNotifier {
     _activeWalletStackIdx = index;
     _shimmerWalletIdx = index;
     notifyListeners();
-    Future<void>.delayed(const Duration(milliseconds: 850), () {
+    Future<void>.delayed(const Duration(milliseconds: 820), () {
       if (_shimmerWalletIdx == index) {
         _shimmerWalletIdx = null;
         notifyListeners();
@@ -299,6 +412,7 @@ class KovaViewModel extends ChangeNotifier {
   void setStatsSegment(StatsSegment segment) {
     if (_statsSegment == segment) return;
     _statsSegment = segment;
+    _scrubIndex = null;
     notifyListeners();
   }
 
@@ -319,9 +433,9 @@ class KovaViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  // Persistence helper
   Future<void> _commit(VaultSnapshot next) async {
     _vault = next;
+    _clampWalletStackIndex();
     notifyListeners();
     await _repository.saveVault(next);
   }
@@ -340,9 +454,19 @@ class KovaViewModel extends ChangeNotifier {
         : title.trim();
     final brand = _parser.detectBrand(cleanTitle, categoryId);
     final now = DateTime.now();
-    final hh = now.hour.toString().padLeft(2, '0');
-    final mm = now.minute.toString().padLeft(2, '0');
-    final newId = 'tx_${now.microsecondsSinceEpoch}';
+    // Anchor created timestamp into selected month if user is viewing another month
+    final txDate =
+        (now.year == _selectedYear && now.month == _selectedMonth)
+        ? now
+        : DateTime(_selectedYear, _selectedMonth, now.day.clamp(1, daysInSelectedMonth), now.hour, now.minute);
+    final hh = txDate.hour.toString().padLeft(2, '0');
+    final mm = txDate.minute.toString().padLeft(2, '0');
+    final dayLabel = (txDate.year == now.year &&
+            txDate.month == now.month &&
+            txDate.day == now.day)
+        ? 'Hôm nay'
+        : '${txDate.day} Th${txDate.month}';
+    final newId = _nextId('tx');
 
     final newTx = FinanceTransaction(
       id: newId,
@@ -353,9 +477,9 @@ class KovaViewModel extends ChangeNotifier {
       type: type,
       categoryId: categoryId,
       walletId: walletId,
-      dayLabel: 'Hôm nay',
+      dayLabel: dayLabel,
       timeLabel: '$hh:$mm',
-      createdAtMs: now.millisecondsSinceEpoch,
+      createdAtMs: txDate.millisecondsSinceEpoch,
     );
 
     final delta = type == TransactionType.income ? amount : -amount;
@@ -415,8 +539,9 @@ class KovaViewModel extends ChangeNotifier {
     final index = _vault.transactions.indexWhere((t) => t.id == txId);
     if (index < 0) return;
     final removed = _vault.transactions[index];
-    final reverseDelta =
-        removed.type == TransactionType.income ? -removed.amount : removed.amount;
+    final reverseDelta = removed.type == TransactionType.income
+        ? -removed.amount
+        : removed.amount;
 
     final nextWallets = _vault.wallets
         .map(
@@ -459,7 +584,7 @@ class KovaViewModel extends ChangeNotifier {
     );
   }
 
-  // Wallet transfers & creation
+  // Wallet CRUD & transfers
   Future<void> transferBetweenWallets({
     required String fromWalletId,
     required String toWalletId,
@@ -478,26 +603,28 @@ class KovaViewModel extends ChangeNotifier {
 
     await _commit(_vault.copyWith(wallets: nextWallets));
     showToast(
-      'Đã chuyển ${VnFormat.shortVnd(amount)} từ ${fromW.name} sang ${toW.name}',
+      'Đã chuyển ${VnFormat.shortVnd(amount)} từ ${fromW.name} → ${toW.name}',
     );
   }
 
-  Future<void> addWallet({
+  Future<WalletAccount> addWallet({
     required String name,
     required String label,
     required int initialBalance,
     required CardNetwork network,
     required int colorValue,
     required List<int> gradientColors,
+    int? creditLimit,
   }) async {
-    final id = 'w_${DateTime.now().microsecondsSinceEpoch}';
-    final badge = name.trim().length >= 3
-        ? name.trim().substring(0, 3).toUpperCase()
-        : name.trim().toUpperCase();
+    final id = _nextId('w');
+    final cleanName = name.trim();
+    final badge = cleanName.length >= 3
+        ? cleanName.substring(0, 3).toUpperCase()
+        : cleanName.toUpperCase();
     final created = WalletAccount(
       id: id,
-      name: name.trim(),
-      label: label.trim().isEmpty ? 'Ví mới' : label.trim(),
+      name: cleanName,
+      label: label.trim().isEmpty ? 'Tài khoản' : label.trim(),
       cardNumber: '•••• ${(1000 + (DateTime.now().millisecond * 9) % 8999)}',
       balance: initialBalance,
       badge: badge,
@@ -505,19 +632,90 @@ class KovaViewModel extends ChangeNotifier {
       hasChip: network != CardNetwork.ewallet,
       colorValue: colorValue,
       gradientColors: gradientColors,
+      creditLimit: creditLimit,
+      statementNote: creditLimit != null ? 'Hạn mức thẻ' : null,
     );
-    await _commit(_vault.copyWith(wallets: [..._vault.wallets, created]));
+    final nextWallets = [..._vault.wallets, created];
+    _activeWalletStackIdx = nextWallets.length - 1;
+    await _commit(_vault.copyWith(wallets: nextWallets));
     showToast('Đã thêm ví ${created.name}');
+    return created;
   }
 
-  // Budgets & Saving goals
+  Future<void> updateWallet({
+    required String walletId,
+    required String name,
+    required String label,
+    required int balance,
+    int? creditLimit,
+  }) async {
+    final nextWallets = _vault.wallets.map((w) {
+      if (w.id != walletId) return w;
+      return w.copyWith(
+        name: name.trim().isEmpty ? w.name : name.trim(),
+        label: label.trim().isEmpty ? w.label : label.trim(),
+        balance: balance,
+        creditLimit: creditLimit,
+      );
+    }).toList();
+    await _commit(_vault.copyWith(wallets: nextWallets));
+    showToast('Đã cập nhật ví');
+  }
+
+  Future<void> deleteWallet(String walletId) async {
+    final target = walletById(walletId);
+    if (target == null) return;
+    final nextWallets = _vault.wallets.where((w) => w.id != walletId).toList();
+    if (_walletFilterId == walletId) {
+      _walletFilterId = null;
+    }
+    await _commit(_vault.copyWith(wallets: nextWallets));
+    showToast('Đã xóa ví ${target.name}');
+  }
+
+  // Recurring bills CRUD
+  Future<void> addRecurringBill({
+    required String name,
+    required int amount,
+    required String dueDateLabel,
+    required String walletBadge,
+  }) async {
+    if (name.trim().isEmpty || amount <= 0) return;
+    final brand = _parser.detectBrand(name, CategoryId.bills);
+    final baseColor = brand.colorValue;
+    final bill = RecurringBill(
+      id: _nextId('r'),
+      name: name.trim(),
+      brandLogo: brand.logoKey,
+      gradientColors: [baseColor, baseColor],
+      dueDateLabel: dueDateLabel.trim().isEmpty ? 'Hàng tháng' : dueDateLabel.trim(),
+      amount: amount,
+      walletBadge: walletBadge.trim().isEmpty ? 'Ví' : walletBadge.trim(),
+    );
+    await _commit(
+      _vault.copyWith(recurringBills: [..._vault.recurringBills, bill]),
+    );
+    showToast('Đã thêm khoản định kỳ ${bill.name}');
+  }
+
+  Future<void> deleteRecurringBill(String billId) async {
+    final next = _vault.recurringBills.where((r) => r.id != billId).toList();
+    await _commit(_vault.copyWith(recurringBills: next));
+    showToast('Đã xóa khoản định kỳ');
+  }
+
+  // Budgets & Saving goals CRUD
   Future<void> updateCategoryBudget(CategoryId categoryId, int newLimit) async {
     final nextBudgets = Map<CategoryId, int>.from(_vault.budgets)
       ..[categoryId] = newLimit;
     await _commit(_vault.copyWith(budgets: nextBudgets));
   }
 
-  Future<void> topUpSavingGoal(String goalId, int amount) async {
+  Future<void> topUpSavingGoal(
+    String goalId,
+    int amount, {
+    String? fromWalletId,
+  }) async {
     final goal = _vault.goals.where((g) => g.id == goalId).firstOrNull;
     if (goal == null || amount <= 0) return;
 
@@ -537,9 +735,12 @@ class KovaViewModel extends ChangeNotifier {
           (g) => g.id == goalId ? g.copyWith(currentAmount: nextAmount) : g,
         )
         .toList();
+
+    final sourceId = fromWalletId ?? _vault.wallets.firstOrNull?.id;
     final nextWallets = _vault.wallets.map((w) {
-      if (w.id == 'vcb') return w.copyWith(balance: w.balance - actualMoved);
-      if (w.id == 'save') return w.copyWith(balance: w.balance + actualMoved);
+      if (sourceId != null && w.id == sourceId) {
+        return w.copyWith(balance: w.balance - actualMoved);
+      }
       return w;
     }).toList();
 
@@ -549,14 +750,12 @@ class KovaViewModel extends ChangeNotifier {
       _confettiTick++;
     }
 
-    await _commit(
-      _vault.copyWith(goals: nextGoals, wallets: nextWallets),
-    );
+    await _commit(_vault.copyWith(goals: nextGoals, wallets: nextWallets));
 
     if (justCompleted) {
       showToast('Chúc mừng! Đã hoàn thành ${goal.name}');
     } else {
-      showToast('Đã trích +${VnFormat.shortVnd(actualMoved)} vào ${goal.name}');
+      showToast('Đã nạp +${VnFormat.shortVnd(actualMoved)} vào ${goal.name}');
     }
 
     Future<void>.delayed(const Duration(milliseconds: 850), () {
@@ -572,12 +771,14 @@ class KovaViewModel extends ChangeNotifier {
     required String subtitle,
     required int targetAmount,
     int initialAmount = 0,
-    int colorValue = 0xFFF59E0B,
+    int colorValue = 0xFF10B981,
   }) async {
     final created = SavingGoal(
-      id: 'g_${DateTime.now().microsecondsSinceEpoch}',
+      id: _nextId('g'),
       name: name.trim(),
-      subtitle: subtitle.trim().isEmpty ? 'Mục tiêu tích lũy' : subtitle.trim(),
+      subtitle: subtitle.trim().isEmpty
+          ? 'Mục tiêu tích lũy'
+          : subtitle.trim(),
       currentAmount: initialAmount,
       targetAmount: targetAmount,
       colorValue: colorValue,
@@ -586,10 +787,15 @@ class KovaViewModel extends ChangeNotifier {
     showToast('Đã tạo hũ ${created.name}');
   }
 
+  Future<void> deleteSavingGoal(String goalId) async {
+    final next = _vault.goals.where((g) => g.id != goalId).toList();
+    await _commit(_vault.copyWith(goals: next));
+    showToast('Đã xóa hũ tích lũy');
+  }
+
   // Appearance & Security settings
   Future<void> setDarkMode(bool isDark) async {
     if (_vault.settings.isDarkMode == isDark) return;
-    _themeRippleTick++;
     await _commit(
       _vault.copyWith(settings: _vault.settings.copyWith(isDarkMode: isDark)),
     );
@@ -632,7 +838,7 @@ class KovaViewModel extends ChangeNotifier {
     );
   }
 
-  // Backup & Restore
+  // Backup & Clear Data
   String exportEncryptedBackup(String passphrase) {
     return _repository.exportEncryptedBackup(_vault, passphrase);
   }
@@ -644,21 +850,22 @@ class KovaViewModel extends ChangeNotifier {
     );
     _vault = restored;
     _isPrivate = restored.settings.hideBalanceByDefault;
+    _clampWalletStackIndex();
     notifyListeners();
     showToast('Đã khôi phục két dữ liệu thành công');
   }
 
   String exportCsv() => _repository.exportTransactionsCsv(_vault);
 
-  Future<void> resetDemoData() async {
-    _vault = await _repository.resetVault();
+  Future<void> clearAllData() async {
+    _vault = await _repository.clearVault(preserveSettings: _vault.settings);
     _walletFilterId = null;
     _searchQuery = '';
     _searchOpen = false;
     _activePulseCategory = null;
-    _activeWalletStackIdx = 2;
+    _activeWalletStackIdx = 0;
     notifyListeners();
-    showToast('Đã khôi phục dữ liệu mẫu');
+    showToast('Đã xóa sạch toàn bộ dữ liệu');
   }
 
   // Toast helpers
@@ -694,8 +901,6 @@ class KovaViewModel extends ChangeNotifier {
   }
 }
 
-/// Helper to avoid circular imports while providing synchronous initial state
-/// before [KovaViewModel.initialize] resolves.
 class LocalVaultDefaults {
   LocalVaultDefaults._();
 
@@ -705,8 +910,6 @@ class LocalVaultDefaults {
     budgets: {},
     goals: [],
     recurringBills: [],
-    dailyCurve: [],
-    calendarSpendK: [],
     settings: AppSettings(),
   );
 }

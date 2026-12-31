@@ -1,7 +1,6 @@
 import 'dart:ui';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../domain/models/finance_models.dart';
@@ -42,8 +41,8 @@ const _tabs = [
   ),
 ];
 
-/// Floating iOS 26 Liquid Glass Bottom Dock with spring-animated sliding pill
-/// + detached matching translucent `+` button (plus Native & Minimal presets).
+/// Borderless Floating Liquid Glass Bottom Dock with silky sliding pill
+/// + detached matching translucent `+` button (zero visible outline rings!).
 class LiquidGlassDock extends StatelessWidget {
   const LiquidGlassDock({
     super.key,
@@ -65,25 +64,27 @@ class LiquidGlassDock extends StatelessWidget {
     final p = KovaThemeScope.of(context);
     final bottomInset = MediaQuery.paddingOf(context).bottom;
 
-    return AnimatedSlide(
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOutCubic,
-      offset: minimized ? const Offset(0, 0.24) : Offset.zero,
-      child: AnimatedOpacity(
-        duration: const Duration(milliseconds: 260),
-        opacity: minimized ? 0.72 : 1.0,
-        child: switch (style) {
-          BottomBarStyle.liquidGlass => _buildLiquidGlass(p, bottomInset),
-          BottomBarStyle.native => _buildNativeBar(p, bottomInset),
-          BottomBarStyle.minimal => _buildMinimalCapsule(p, bottomInset),
-        },
+    return RepaintBoundary(
+      child: AnimatedSlide(
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutQuart,
+        offset: minimized ? const Offset(0, 0.22) : Offset.zero,
+        child: AnimatedOpacity(
+          duration: const Duration(milliseconds: 240),
+          opacity: minimized ? 0.72 : 1.0,
+          child: switch (style) {
+            BottomBarStyle.liquidGlass => _buildLiquidGlass(p, bottomInset),
+            BottomBarStyle.native => _buildNativeBar(p, bottomInset),
+            BottomBarStyle.minimal => _buildMinimalCapsule(p, bottomInset),
+          },
+        ),
       ),
     );
   }
 
   Widget _buildLiquidGlass(KovaPalette p, double bottomInset) {
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, bottomInset + 14),
+      padding: EdgeInsets.fromLTRB(16, 0, 16, bottomInset + 12),
       child: Row(
         children: [
           Expanded(
@@ -99,22 +100,16 @@ class LiquidGlassDock extends StatelessWidget {
                     return Stack(
                       children: [
                         AnimatedPositioned(
-                          duration: const Duration(milliseconds: 340),
-                          curve: Curves.easeOutBack,
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeOutQuart,
                           left: activeIndex * slotWidth,
                           top: 0,
                           bottom: 0,
                           width: slotWidth,
-                          child: Container(
+                          child: DecoratedBox(
                             decoration: BoxDecoration(
                               color: p.dockSlider,
                               borderRadius: BorderRadius.circular(999),
-                              border: Border.all(
-                                color: Colors.white.withValues(
-                                  alpha: p.isDark ? 0.12 : 0.65,
-                                ),
-                                width: 0.7,
-                              ),
                             ),
                           ),
                         ),
@@ -134,10 +129,10 @@ class LiquidGlassDock extends StatelessWidget {
                                   children: [
                                     AnimatedScale(
                                       duration: const Duration(
-                                        milliseconds: 220,
+                                        milliseconds: 200,
                                       ),
-                                      curve: Curves.easeOutBack,
-                                      scale: active ? 1.08 : 1.0,
+                                      curve: Curves.easeOutQuart,
+                                      scale: active ? 1.06 : 1.0,
                                       child: Icon(
                                         active
                                             ? tab.filledIcon
@@ -172,7 +167,7 @@ class LiquidGlassDock extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          // Detached matching Liquid Glass '+' circle with delicate stroke
+          // Detached borderless frosted glass '+' circle
           GestureDetector(
             onTap: () {
               HapticFeedback.lightImpact();
@@ -202,15 +197,7 @@ class LiquidGlassDock extends StatelessWidget {
         filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
         child: Container(
           padding: EdgeInsets.fromLTRB(12, 8, 12, bottomInset + 10),
-          decoration: BoxDecoration(
-            color: p.dockBg,
-            border: Border(
-              top: BorderSide(
-                color: Colors.white.withValues(alpha: p.isDark ? 0.08 : 0.45),
-                width: 0.8,
-              ),
-            ),
-          ),
+          color: p.dockBg,
           child: Row(
             children: [
               _nativeTab(p, 0),
@@ -286,7 +273,7 @@ class LiquidGlassDock extends StatelessWidget {
 
   Widget _buildMinimalCapsule(KovaPalette p, double bottomInset) {
     return Padding(
-      padding: EdgeInsets.only(bottom: bottomInset + 14),
+      padding: EdgeInsets.only(bottom: bottomInset + 12),
       child: Center(
         child: _GlassShell(
           height: 54,
@@ -304,13 +291,13 @@ class LiquidGlassDock extends StatelessWidget {
                       return Stack(
                         children: [
                           AnimatedPositioned(
-                            duration: const Duration(milliseconds: 340),
-                            curve: Curves.easeOutBack,
+                            duration: const Duration(milliseconds: 300),
+                            curve: Curves.easeOutQuart,
                             left: activeIndex * w,
                             top: 0,
                             bottom: 0,
                             width: w,
-                            child: Container(
+                            child: DecoratedBox(
                               decoration: BoxDecoration(
                                 color: p.dockSlider,
                                 borderRadius: BorderRadius.circular(999),
@@ -403,18 +390,9 @@ class _GlassShell extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-          child: Container(
-            decoration: BoxDecoration(
-              color: palette.dockBg,
-              borderRadius: BorderRadius.circular(radius),
-              border: Border.all(
-                color: Colors.white.withValues(
-                  alpha: palette.isDark ? 0.16 : 0.78,
-                ),
-                width: 1.0,
-              ),
-            ),
+          filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+          child: ColoredBox(
+            color: palette.dockBg,
             child: child,
           ),
         ),

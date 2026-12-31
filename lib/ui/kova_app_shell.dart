@@ -27,6 +27,9 @@ enum _ActiveModalType {
   createGoal,
   transfer,
   addWallet,
+  editWallet,
+  addRecurring,
+  monthPicker,
   settings,
 }
 
@@ -50,18 +53,16 @@ class _KovaAppShellState extends State<KovaAppShell>
   bool _dockMinimized = false;
   double _lastScrollOffset = 0;
 
-  // Modal state driving iOS 95.2% Modal Depth Scale
   _ActiveModalType _modal = _ActiveModalType.none;
-  double _sheetDragProgress = 0;
   TransactionType _addType = TransactionType.expense;
-  String _addWalletId = 'momo';
+  String _addWalletId = '';
   bool _addFocusSmart = false;
   FinanceTransaction? _detailTx;
   FinanceTransaction? _contextTx;
   SavingGoal? _activeGoal;
   WalletAccount? _transferFromWallet;
+  WalletAccount? _editingWallet;
 
-  // App Switcher Privacy Blur Shield
   bool _backgroundShieldActive = false;
 
   @override
@@ -100,12 +101,11 @@ class _KovaAppShellState extends State<KovaAppShell>
   void _onScroll(ScrollController ctrl, {required bool isHome}) {
     if (!ctrl.hasClients) return;
     final y = ctrl.offset;
-    final sticky =
-        isHome && !widget.viewModel.searchOpen && y > 105;
+    final sticky = isHome && !widget.viewModel.searchOpen && y > 105;
     var dockMin = _dockMinimized;
-    if (y > _lastScrollOffset + 10 && y > 60) {
+    if (y > _lastScrollOffset + 12 && y > 64) {
       dockMin = true;
-    } else if (y < _lastScrollOffset - 6 || y <= 30) {
+    } else if (y < _lastScrollOffset - 8 || y <= 30) {
       dockMin = false;
     }
     _lastScrollOffset = y;
@@ -119,10 +119,7 @@ class _KovaAppShellState extends State<KovaAppShell>
   }
 
   void _closeModal() {
-    setState(() {
-      _modal = _ActiveModalType.none;
-      _sheetDragProgress = 0;
-    });
+    setState(() => _modal = _ActiveModalType.none);
   }
 
   void _openAdd({
@@ -134,12 +131,23 @@ class _KovaAppShellState extends State<KovaAppShell>
       _addType = type;
       _addFocusSmart = focusSmart;
       _addWalletId =
-          walletId ??
-          (widget.viewModel.wallets.any((w) => w.id == 'momo')
-              ? 'momo'
-              : (widget.viewModel.wallets.firstOrNull?.id ?? 'momo'));
-      _sheetDragProgress = 0;
+          walletId ?? (widget.viewModel.wallets.firstOrNull?.id ?? '');
       _modal = _ActiveModalType.add;
+    });
+  }
+
+  void _openTransferFromHome() {
+    final wallets = widget.viewModel.wallets;
+    if (wallets.length < 2) {
+      widget.viewModel.showToast(
+        'Cần ít nhất 2 ví để chuyển tiền · Hãy thêm ví mới',
+      );
+      setState(() => _modal = _ActiveModalType.addWallet);
+      return;
+    }
+    setState(() {
+      _transferFromWallet = wallets.first;
+      _modal = _ActiveModalType.transfer;
     });
   }
 
@@ -171,8 +179,6 @@ class _KovaAppShellState extends State<KovaAppShell>
                 final core = _buildPhoneViewport(palette, vm);
                 if (!isWideDesktop) return core;
 
-                // Studio showcase frame on wide Desktop/Web browsers so Kova
-                // preserves true flagship iPhone proportions!
                 return Container(
                   width: double.infinity,
                   height: double.infinity,
@@ -231,133 +237,154 @@ class _KovaAppShellState extends State<KovaAppShell>
     );
   }
 
+  /// Full-bleed edge-to-edge viewport — ZERO background shrinking or black gaps!
   Widget _buildPhoneViewport(KovaPalette p, KovaViewModel vm) {
     final hasSheet = _modal != _ActiveModalType.none;
-    final scaled = hasSheet || vm.isLocked;
-    final effectiveScale = scaled
-        ? (0.952 + _sheetDragProgress * 0.048)
-        : 1.0;
-    final effectiveTranslateY = scaled
-        ? (6.0 * (1.0 - _sheetDragProgress))
-        : 0.0;
 
-    return Container(
-      color: const Color(0xFF050608),
+    return ColoredBox(
+      color: p.bg,
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // Main App Stage with iOS 95.2% Modal Depth Scale
-          AnimatedContainer(
-            duration: Duration(
-              milliseconds: _sheetDragProgress > 0 ? 16 : 360,
+          // Main App Stage (ALWAYS 100% full-bleed — zero shrink, zero black border!)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: p.bg,
+              gradient: RadialGradient(
+                center: const Alignment(0, -1.05),
+                radius: 1.15,
+                colors: [p.bgGlowColor, p.bg],
+                stops: const [0.0, 0.58],
+              ),
             ),
-            curve: Curves.easeOutCubic,
-            transformAlignment: const Alignment(0, -0.1),
-            transform: Matrix4.identity()
-              ..translateByDouble(0.0, effectiveTranslateY, 0.0, 1.0)
-              ..scaleByDouble(effectiveScale, effectiveScale, 1.0, 1.0),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(scaled ? 32 : 0),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: p.bg,
-                  gradient: RadialGradient(
-                    center: const Alignment(0, -1.05),
-                    radius: 1.15,
-                    colors: [p.bgGlowColor, p.bg],
-                    stops: const [0.0, 0.58],
-                  ),
-                ),
-                child: Stack(
-                  fit: StackFit.expand,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Keep all 4 tabs alive in IndexedStack for 120fps instant tab switch
+                IndexedStack(
+                  index: vm.activeTab,
                   children: [
-                    // Active Tab Viewport with smooth fade + vertical slide
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 260),
-                      switchInCurve: Curves.easeOutCubic,
-                      transitionBuilder: (child, anim) => FadeTransition(
-                        opacity: anim,
-                        child: SlideTransition(
-                          position: Tween<Offset>(
-                            begin: const Offset(0, 0.025),
-                            end: Offset.zero,
-                          ).animate(anim),
-                          child: child,
-                        ),
-                      ),
-                      child: KeyedSubtree(
-                        key: ValueKey(vm.activeTab),
-                        child: _buildActiveTab(vm),
-                      ),
+                    HomeTabView(
+                      viewModel: vm,
+                      scrollController: _homeScroll,
+                      onOpenAdd: _openAdd,
+                      onOpenTransfer: _openTransferFromHome,
+                      onOpenMonthPicker: () =>
+                          setState(() => _modal = _ActiveModalType.monthPicker),
+                      onOpenAddWallet: () =>
+                          setState(() => _modal = _ActiveModalType.addWallet),
+                      onOpenSettings: () =>
+                          setState(() => _modal = _ActiveModalType.settings),
+                      onOpenTransactionDetail: (tx) => setState(() {
+                        _detailTx = tx;
+                        _modal = _ActiveModalType.detail;
+                      }),
+                      onOpenTransactionContext: (tx) =>
+                          setState(() => _contextTx = tx),
                     ),
+                    StatsTabView(
+                      viewModel: vm,
+                      scrollController: _statsScroll,
+                    ),
+                    WalletsTabView(
+                      viewModel: vm,
+                      scrollController: _walletsScroll,
+                      onQuickAddForWallet: (wId) => _openAdd(
+                        type: TransactionType.expense,
+                        walletId: wId,
+                      ),
+                      onOpenTransferSheet: (wallet) => setState(() {
+                        _transferFromWallet = wallet;
+                        _modal = _ActiveModalType.transfer;
+                      }),
+                      onOpenAddWalletSheet: () =>
+                          setState(() => _modal = _ActiveModalType.addWallet),
+                      onOpenEditWalletSheet: (wallet) => setState(() {
+                        _editingWallet = wallet;
+                        _modal = _ActiveModalType.editWallet;
+                      }),
+                      onOpenAddRecurringSheet: () => setState(
+                        () => _modal = _ActiveModalType.addRecurring,
+                      ),
+                      onOpenTransactionDetail: (tx) => setState(() {
+                        _detailTx = tx;
+                        _modal = _ActiveModalType.detail;
+                      }),
+                    ),
+                    PlanTabView(
+                      viewModel: vm,
+                      scrollController: _planScroll,
+                      onTapGoal: (goal) => setState(() {
+                        _activeGoal = goal;
+                        _modal = _ActiveModalType.topUpGoal;
+                      }),
+                      onCreateGoal: () =>
+                          setState(() => _modal = _ActiveModalType.createGoal),
+                    ),
+                  ],
+                ),
 
-                    // Collapsing Sticky Balance Bar (appears when Home scrolls past 105px)
-                    Positioned(
-                      top: MediaQuery.paddingOf(context).top + 8,
-                      left: 16,
-                      right: 16,
-                      child: IgnorePointer(
-                        ignoring: !_showStickyBalance || vm.activeTab != 0,
-                        child: AnimatedSlide(
-                          duration: const Duration(milliseconds: 240),
-                          curve: Curves.easeOutCubic,
-                          offset: (_showStickyBalance && vm.activeTab == 0)
-                              ? Offset.zero
-                              : const Offset(0, -0.45),
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 200),
-                            opacity:
-                                (_showStickyBalance && vm.activeTab == 0)
-                                ? 1.0
-                                : 0.0,
-                            child: GestureDetector(
-                              onTap: () => _homeScroll.animateTo(
-                                0,
-                                duration: const Duration(milliseconds: 420),
-                                curve: Curves.easeOutCubic,
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(999),
-                                child: BackdropFilter(
-                                  filter: ImageFilter.blur(
-                                    sigmaX: 24,
-                                    sigmaY: 24,
-                                  ),
-                                  child: Container(
-                                    height: 44,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 18,
+                // Collapsing Sticky Balance Bar (Home scroll > 105px)
+                Positioned(
+                  top: MediaQuery.paddingOf(context).top + 8,
+                  left: 16,
+                  right: 16,
+                  child: IgnorePointer(
+                    ignoring: !_showStickyBalance || vm.activeTab != 0,
+                    child: AnimatedSlide(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutQuart,
+                      offset: (_showStickyBalance && vm.activeTab == 0)
+                          ? Offset.zero
+                          : const Offset(0, -0.45),
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 180),
+                        opacity: (_showStickyBalance && vm.activeTab == 0)
+                            ? 1.0
+                            : 0.0,
+                        child: GestureDetector(
+                          onTap: () => _homeScroll.animateTo(
+                            0,
+                            duration: const Duration(milliseconds: 380),
+                            curve: Curves.easeOutQuart,
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                              child: Container(
+                                height: 44,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 18,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: p.dockBg,
+                                  borderRadius: BorderRadius.circular(999),
+                                  boxShadow: p.elev1,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Tổng số dư',
+                                      style: p.textStyle(
+                                        size: 12.5,
+                                        color: p.muted,
+                                      ),
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: p.dockBg,
-                                      borderRadius: BorderRadius.circular(999),
-                                      boxShadow: p.elev1,
-                                    ),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Text(
-                                          'Tổng số dư',
-                                          style: p.textStyle(
-                                            size: 12.5,
-                                            color: p.muted,
-                                          ),
+                                    PrivacyBlurMorph(
+                                      isPrivate: vm.isPrivate,
+                                      child: Text(
+                                        '${VnFormat.vnd(vm.totalBalance)} ₫',
+                                        style: p.textStyle(
+                                          size: 14,
+                                          weight: FontWeight.w700,
+                                          tabular: true,
                                         ),
-                                        PrivacyBlurMorph(
-                                          isPrivate: vm.isPrivate,
-                                          child: Text(
-                                            '${VnFormat.vnd(vm.totalBalance)} ₫',
-                                            style: p.textStyle(
-                                              size: 14,
-                                              weight: FontWeight.w700,
-                                              tabular: true,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ),
                             ),
@@ -365,58 +392,80 @@ class _KovaAppShellState extends State<KovaAppShell>
                         ),
                       ),
                     ),
+                  ),
+                ),
 
-                    // Floating iOS 26 Liquid Glass Bottom Dock
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      child: LiquidGlassDock(
-                        activeIndex: vm.activeTab,
-                        style: vm.settings.barStyle,
-                        minimized: _dockMinimized,
-                        onSelectTab: (idx) {
-                          setState(() {
-                            _showStickyBalance = false;
-                            _dockMinimized = false;
-                          });
-                          vm.setActiveTab(idx);
-                        },
-                        onTapAdd: () => _openAdd(type: TransactionType.expense),
-                      ),
-                    ),
-                  ],
+                // Borderless Floating Liquid Glass Bottom Dock
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: LiquidGlassDock(
+                    activeIndex: vm.activeTab,
+                    style: vm.settings.barStyle,
+                    minimized: _dockMinimized,
+                    onSelectTab: (idx) {
+                      setState(() {
+                        _showStickyBalance = false;
+                        _dockMinimized = false;
+                      });
+                      vm.setActiveTab(idx);
+                    },
+                    onTapAdd: () => _openAdd(type: TransactionType.expense),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Full-bleed Smooth Scrim Backdrop (NO background shrink!)
+          IgnorePointer(
+            ignoring: !hasSheet,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutQuart,
+              opacity: hasSheet ? 1.0 : 0.0,
+              child: GestureDetector(
+                onTap: _closeModal,
+                child: ColoredBox(
+                  color: Colors.black.withValues(alpha: p.isDark ? 0.56 : 0.36),
                 ),
               ),
             ),
           ),
 
-          // Modal Sheet Backdrop & Active Bottom Sheet
-          if (hasSheet)
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: _closeModal,
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
-                  child: Container(color: const Color(0x8A06080E)),
-                ),
+          // Smooth Bottom-Sliding Sheet Host
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 280),
+              reverseDuration: const Duration(milliseconds: 220),
+              switchInCurve: Curves.easeOutQuart,
+              switchOutCurve: Curves.easeInCubic,
+              transitionBuilder: (child, anim) => SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 1.0),
+                  end: Offset.zero,
+                ).animate(anim),
+                child: child,
               ),
+              child: hasSheet
+                  ? KeyedSubtree(
+                      key: ValueKey(_modal),
+                      child: _buildActiveSheet(vm),
+                    )
+                  : const SizedBox.shrink(key: ValueKey('empty_sheet')),
             ),
-
-          if (hasSheet)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: _buildActiveSheet(vm),
-            ),
+          ),
 
           // Blurred iOS Haptic Touch Context Menu Overlay
           if (_contextTx != null)
             Positioned.fill(
               child: TransactionContextOverlay(
                 transaction: _contextTx!,
-                walletName: vm.walletById(_contextTx!.walletId)?.name ?? '',
+                walletName: vm.walletById(_contextTx!.walletId)?.name ?? 'Ví',
                 onDismiss: () => setState(() => _contextTx = null),
                 onDuplicate: () => vm.duplicateTransaction(_contextTx!.id),
                 onEdit: () {
@@ -432,13 +481,11 @@ class _KovaAppShellState extends State<KovaAppShell>
             ),
 
           // Confetti Burst Overlay (100% Saving Pot Celebration)
-          Positioned.fill(
-            child: ConfettiBurstOverlay(tick: vm.confettiTick),
-          ),
+          Positioned.fill(child: ConfettiBurstOverlay(tick: vm.confettiTick)),
 
-          // Floating Dynamic Island Toast with Undo
+          // Floating Toast with Undo
           Positioned(
-            top: MediaQuery.paddingOf(context).top + 50,
+            top: MediaQuery.paddingOf(context).top + 12,
             left: 16,
             right: 16,
             child: KovaDynamicToast(
@@ -448,7 +495,7 @@ class _KovaAppShellState extends State<KovaAppShell>
             ),
           ),
 
-          // Splash + Face ID Lock Screen Overlay
+          // Bespoke Splash + Login Screen Overlay
           if (vm.isLocked)
             Positioned.fill(
               child: SplashLockOverlay(
@@ -458,13 +505,13 @@ class _KovaAppShellState extends State<KovaAppShell>
               ),
             ),
 
-          // App Switcher Privacy Blur Shield (protects balances in iOS multitasking)
+          // App Switcher Privacy Blur Shield
           if (_backgroundShieldActive)
             Positioned.fill(
               child: BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
                 child: Container(
-                  color: p.splashBg.withValues(alpha: 0.86),
+                  color: p.splashBg.withValues(alpha: 0.88),
                   child: Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
@@ -490,51 +537,6 @@ class _KovaAppShellState extends State<KovaAppShell>
     );
   }
 
-  Widget _buildActiveTab(KovaViewModel vm) {
-    return switch (vm.activeTab) {
-      0 => HomeTabView(
-        viewModel: vm,
-        scrollController: _homeScroll,
-        onOpenAdd: _openAdd,
-        onOpenSettings: () => setState(() => _modal = _ActiveModalType.settings),
-        onOpenTransactionDetail: (tx) => setState(() {
-          _detailTx = tx;
-          _modal = _ActiveModalType.detail;
-        }),
-        onOpenTransactionContext: (tx) => setState(() => _contextTx = tx),
-      ),
-      1 => StatsTabView(
-        viewModel: vm,
-        scrollController: _statsScroll,
-      ),
-      2 => WalletsTabView(
-        viewModel: vm,
-        scrollController: _walletsScroll,
-        onQuickAddForWallet: (wId) =>
-            _openAdd(type: TransactionType.expense, walletId: wId),
-        onOpenTransferSheet: (wallet) => setState(() {
-          _transferFromWallet = wallet;
-          _modal = _ActiveModalType.transfer;
-        }),
-        onOpenAddWalletSheet: () =>
-            setState(() => _modal = _ActiveModalType.addWallet),
-        onOpenTransactionDetail: (tx) => setState(() {
-          _detailTx = tx;
-          _modal = _ActiveModalType.detail;
-        }),
-      ),
-      _ => PlanTabView(
-        viewModel: vm,
-        scrollController: _planScroll,
-        onTapGoal: (goal) => setState(() {
-          _activeGoal = goal;
-          _modal = _ActiveModalType.topUpGoal;
-        }),
-        onCreateGoal: () => setState(() => _modal = _ActiveModalType.createGoal),
-      ),
-    };
-  }
-
   Widget _buildActiveSheet(KovaViewModel vm) {
     return switch (_modal) {
       _ActiveModalType.add => AddTransactionSheet(
@@ -542,7 +544,8 @@ class _KovaAppShellState extends State<KovaAppShell>
         initialType: _addType,
         initialWalletId: _addWalletId,
         focusSmartOnOpen: _addFocusSmart,
-        onDragProgress: (v) => setState(() => _sheetDragProgress = v),
+        onRequestAddWallet: () =>
+            setState(() => _modal = _ActiveModalType.addWallet),
         onDismissed: _closeModal,
       ),
       _ActiveModalType.detail when _detailTx != null => TransactionDetailSheet(
@@ -552,7 +555,10 @@ class _KovaAppShellState extends State<KovaAppShell>
       ),
       _ActiveModalType.topUpGoal when _activeGoal != null => TopUpGoalSheet(
         goal: _activeGoal!,
-        onTopUp: (amt) => vm.topUpSavingGoal(_activeGoal!.id, amt),
+        wallets: vm.wallets,
+        onTopUp: (amt, fromId) =>
+            vm.topUpSavingGoal(_activeGoal!.id, amt, fromWalletId: fromId),
+        onDelete: () => vm.deleteSavingGoal(_activeGoal!.id),
         onClose: _closeModal,
       ),
       _ActiveModalType.createGoal => CreateGoalSheet(
@@ -566,7 +572,7 @@ class _KovaAppShellState extends State<KovaAppShell>
       ),
       _ActiveModalType.transfer when _transferFromWallet != null =>
         WalletTransferSheet(
-          fromWallet: _transferFromWallet!,
+          initialFromWallet: _transferFromWallet!,
           wallets: vm.wallets,
           onTransfer: (fromId, toId, amt) => vm.transferBetweenWallets(
             fromWalletId: fromId,
@@ -576,14 +582,43 @@ class _KovaAppShellState extends State<KovaAppShell>
           onClose: _closeModal,
         ),
       _ActiveModalType.addWallet => AddWalletSheet(
-        onCreate: (name, label, bal, net, color, grad) => vm.addWallet(
+        onCreate: (name, label, bal, net, color, grad, limit) => vm.addWallet(
           name: name,
           label: label,
           initialBalance: bal,
           network: net,
           colorValue: color,
           gradientColors: grad,
+          creditLimit: limit,
         ),
+        onClose: _closeModal,
+      ),
+      _ActiveModalType.editWallet when _editingWallet != null =>
+        EditWalletSheet(
+          wallet: _editingWallet!,
+          onSave: (name, label, bal) => vm.updateWallet(
+            walletId: _editingWallet!.id,
+            name: name,
+            label: label,
+            balance: bal,
+          ),
+          onDelete: () => vm.deleteWallet(_editingWallet!.id),
+          onClose: _closeModal,
+        ),
+      _ActiveModalType.addRecurring => AddRecurringBillSheet(
+        wallets: vm.wallets,
+        onCreate: (name, amt, due, badge) => vm.addRecurringBill(
+          name: name,
+          amount: amt,
+          dueDateLabel: due,
+          walletBadge: badge,
+        ),
+        onClose: _closeModal,
+      ),
+      _ActiveModalType.monthPicker => MonthPickerSheet(
+        selectedYear: vm.selectedYear,
+        selectedMonth: vm.selectedMonth,
+        onSelect: vm.setSelectedMonth,
         onClose: _closeModal,
       ),
       _ActiveModalType.settings => SettingsSheet(

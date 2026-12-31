@@ -34,8 +34,8 @@ class PlanTabView extends StatelessWidget {
     final spentPct = budget <= 0
         ? 0
         : ((expense / budget) * 100).round().clamp(0, 100);
-    const monthElapsedPct = 68;
-    final onTrack = spentPct <= monthElapsedPct + 6;
+    final monthElapsedPct = vm.elapsedMonthPercent;
+    final onTrack = budget == 0 || spentPct <= monthElapsedPct + 6;
     final totalSaved = vm.goals.fold<int>(0, (s, g) => s + g.currentAmount);
 
     const expenseCats = [
@@ -58,37 +58,49 @@ class PlanTabView extends StatelessWidget {
         120,
       ),
       children: [
-        // Header + On-Track Pill
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Kế hoạch tháng ${vm.selectedMonth}',
-                  style: p.textStyle(size: 12, color: p.muted),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Quỹ & Hạn mức',
-                  style: p.textStyle(size: 26, weight: FontWeight.w700),
-                ),
-              ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Kế hoạch tháng ${vm.selectedMonth}, ${vm.selectedYear}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: p.textStyle(size: 12, color: p.muted),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Quỹ & Hạn mức',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: p.textStyle(size: 26, weight: FontWeight.w700),
+                  ),
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               decoration: BoxDecoration(
-                color: onTrack ? p.posSoft : p.negSoft,
+                color: budget == 0
+                    ? p.cardSub
+                    : (onTrack ? p.posSoft : p.negSoft),
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Text(
-                onTrack ? 'Đúng nhịp' : 'Chi hơi nhanh',
+                budget == 0
+                    ? 'Chưa đặt mức'
+                    : (onTrack ? 'Đúng nhịp' : 'Chi hơi nhanh'),
                 style: p.textStyle(
                   size: 12,
                   weight: FontWeight.w600,
-                  color: onTrack ? p.pos : p.neg,
+                  color: budget == 0
+                      ? p.muted
+                      : (onTrack ? p.pos : p.neg),
                 ),
               ),
             ),
@@ -97,7 +109,7 @@ class PlanTabView extends StatelessWidget {
 
         const SizedBox(height: 20),
 
-        // 1. Hero Budget Runway Card with 'Mốc hôm nay' Vertical Pace Pin
+        // 1. Hero Budget Runway Card with real today pace pin
         KovaSurfaceCard(
           hero: true,
           child: Column(
@@ -112,7 +124,9 @@ class PlanTabView extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Hạn mức còn lại · Tháng ${vm.selectedMonth}',
+                          budget > 0
+                              ? 'Hạn mức còn lại · Tháng ${vm.selectedMonth}'
+                              : 'Hạn mức chi tiêu tháng ${vm.selectedMonth}',
                           style: p.textStyle(size: 12, color: p.muted),
                         ),
                         const SizedBox(height: 4),
@@ -122,7 +136,7 @@ class PlanTabView extends StatelessWidget {
                           child: PrivacyBlurMorph(
                             isPrivate: vm.isPrivate,
                             child: RollingVndText(
-                              amount: remain,
+                              amount: budget > 0 ? remain : 0,
                               style: p.textStyle(
                                 size: 30,
                                 weight: FontWeight.w700,
@@ -154,7 +168,7 @@ class PlanTabView extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '10 ngày cuối',
+                        'Còn ${vm.remainingDaysInMonth} ngày',
                         style: p.textStyle(size: 11.5, color: p.muted),
                       ),
                     ],
@@ -164,9 +178,8 @@ class PlanTabView extends StatelessWidget {
 
               const SizedBox(height: 20),
 
-              // Runway Track + Vertical 'Hôm nay' Pace Pin
               _OverBudgetShakeWrapper(
-                overBudget: remain < 0,
+                overBudget: budget > 0 && remain < 0,
                 child: SizedBox(
                   height: 24,
                   child: LayoutBuilder(
@@ -184,18 +197,22 @@ class PlanTabView extends StatelessWidget {
                             child: Align(
                               alignment: Alignment.centerLeft,
                               child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 350),
-                                curve: Curves.easeOutCubic,
+                                duration: const Duration(milliseconds: 300),
+                                curve: Curves.easeOutQuart,
                                 width: box.maxWidth * (spentPct / 100.0),
                                 decoration: BoxDecoration(
-                                  color: remain < 0 ? p.neg : p.accent,
+                                  color: (budget > 0 && remain < 0)
+                                      ? p.neg
+                                      : p.accent,
                                   borderRadius: BorderRadius.circular(999),
                                 ),
                               ),
                             ),
                           ),
                           Positioned(
-                            left: box.maxWidth * (monthElapsedPct / 100.0) - 1,
+                            left:
+                                (box.maxWidth * (monthElapsedPct / 100.0) - 1)
+                                    .clamp(0.0, box.maxWidth - 2),
                             top: 0,
                             bottom: 0,
                             child: Container(
@@ -218,27 +235,36 @@ class PlanTabView extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text.rich(
-                    TextSpan(
-                      style: p.textStyle(
-                        size: 12,
-                        color: p.muted,
-                        tabular: true,
-                      ),
-                      children: [
-                        const TextSpan(text: 'Đã chi '),
-                        TextSpan(
-                          text: VnFormat.shortVnd(expense),
-                          style: p.textStyle(
-                            size: 12,
-                            weight: FontWeight.w700,
-                            tabular: true,
-                          ),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        style: p.textStyle(
+                          size: 12,
+                          color: p.muted,
+                          tabular: true,
                         ),
-                        TextSpan(text: ' / ${VnFormat.shortVnd(budget)}'),
-                      ],
+                        children: [
+                          const TextSpan(text: 'Đã chi '),
+                          TextSpan(
+                            text: VnFormat.shortVnd(expense),
+                            style: p.textStyle(
+                              size: 12,
+                              weight: FontWeight.w700,
+                              tabular: true,
+                            ),
+                          ),
+                          TextSpan(
+                            text: budget > 0
+                                ? ' / ${VnFormat.shortVnd(budget)}'
+                                : ' · Bấm "Chỉnh"',
+                          ),
+                        ],
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     'Mốc hôm nay ($monthElapsedPct%)',
                     style: p.textStyle(
@@ -255,7 +281,7 @@ class PlanTabView extends StatelessWidget {
 
         const SizedBox(height: 22),
 
-        // 2. 2x2 Tactile Saving Pots Bento Grid (Revolut Pockets style)
+        // 2. Saving Pots Bento Grid
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -291,7 +317,6 @@ class PlanTabView extends StatelessWidget {
           ),
           itemBuilder: (context, idx) {
             if (idx == vm.goals.length) {
-              // Add New Saving Pot Tile
               return GestureDetector(
                 onTap: () {
                   HapticFeedback.lightImpact();
@@ -451,17 +476,22 @@ class PlanTabView extends StatelessWidget {
 
         const SizedBox(height: 22),
 
-        // 3. Clutter-Free Category Limits (Toggle 'Chỉnh' for silky inline sliders)
+        // 3. Category Limits
         KovaSurfaceCard(
           child: Column(
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Hạn mức từng nhóm',
-                    style: p.textStyle(size: 14.5, weight: FontWeight.w700),
+                  Expanded(
+                    child: Text(
+                      'Hạn mức từng nhóm',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: p.textStyle(size: 14.5, weight: FontWeight.w700),
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   GestureDetector(
                     onTap: () {
                       HapticFeedback.selectionClick();
@@ -506,8 +536,8 @@ class PlanTabView extends StatelessWidget {
     CategoryId cat,
   ) {
     final spent = vm.spentByCategory(cat);
-    final limit = vm.budgets[cat] ?? 2000000;
-    final over = spent > limit;
+    final limit = vm.budgets[cat] ?? 0;
+    final over = limit > 0 && spent > limit;
     final pct = limit <= 0 ? 0.0 : (spent / limit).clamp(0.0, 1.0);
     final catColor = Color(cat.colorValue);
 
@@ -550,7 +580,11 @@ class PlanTabView extends StatelessWidget {
                       tabular: true,
                     ),
                   ),
-                  TextSpan(text: ' / ${VnFormat.shortVnd(limit)}'),
+                  TextSpan(
+                    text: limit > 0
+                        ? ' / ${VnFormat.shortVnd(limit)}'
+                        : ' · Chưa đặt',
+                  ),
                 ],
               ),
             ),
@@ -568,10 +602,10 @@ class PlanTabView extends StatelessWidget {
               thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
             ),
             child: Slider(
-              min: 500000,
-              max: 8000000,
-              divisions: 15,
-              value: limit.clamp(500000, 8000000).toDouble(),
+              min: 0,
+              max: 10000000,
+              divisions: 20,
+              value: limit.clamp(0, 10000000).toDouble(),
               onChanged: (v) {
                 vm.updateCategoryBudget(cat, (v / 500000).round() * 500000);
               },
@@ -615,7 +649,7 @@ class _OverBudgetShakeWrapperState extends State<_OverBudgetShakeWrapper>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 440),
+      duration: const Duration(milliseconds: 420),
     );
     if (widget.overBudget) _ctrl.forward();
   }

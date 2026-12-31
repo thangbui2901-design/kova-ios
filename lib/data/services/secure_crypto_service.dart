@@ -183,6 +183,10 @@ class SecureCryptoService {
     await _writeSecret(_passwordHashSlot, base64Encode(derived));
   }
 
+  Future<bool> isUsingDefaultPassword() async {
+    return verifyPassword(_defaultPassword);
+  }
+
   Future<bool> verifyPassword(String candidate) async {
     await ensurePasswordInitialized();
     final saltB64 = await _readSecret(_passwordSaltSlot);

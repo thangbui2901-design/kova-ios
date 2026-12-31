@@ -4,28 +4,32 @@ import 'package:material_ui/material_ui.dart';
 
 /// Frameless animated Kova wallet-coin-leaves vector crest matching the user's
 /// Light Cream/Forest-Green & Dark Deep-Forest/Mint icon artwork.
+/// Uses generous padded viewBox coordinates (-14..134) so dropping coin &
+/// spring-overshooting leaves are NEVER clipped during Splash!
 class KovaBrandLogo extends StatelessWidget {
   const KovaBrandLogo({
     super.key,
     required this.isDark,
-    this.size = 132,
+    this.size = 144,
     this.progress = 1.0,
   });
 
   final bool isDark;
   final double size;
-
-  /// Normalized entrance timeline `0.0 -> 1.0` driving sequential part animations:
-  /// wallet pop -> coin drop -> sparkle rays burst -> two leaves unfurl.
   final double progress;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: size,
-      height: size,
-      child: CustomPaint(
-        painter: _KovaLogoPainter(isDark: isDark, t: progress.clamp(0.0, 1.0)),
+    return RepaintBoundary(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(
+          painter: _KovaLogoPainter(
+            isDark: isDark,
+            t: progress.clamp(0.0, 1.0),
+          ),
+        ),
       ),
     );
   }
@@ -45,16 +49,18 @@ class _KovaLogoPainter extends CustomPainter {
 
   double _easeOutCubic(double x) => 1 - math.pow(1 - x, 3).toDouble();
 
-  double _easeOutBack(double x, [double s = 1.55]) {
+  double _easeOutBack(double x, [double s = 1.45]) {
     final p = x - 1;
     return 1 + (s + 1) * p * p * p + s * p * p;
   }
 
   @override
   void paint(Canvas canvas, Size size) {
-    final scale = size.width / 120.0;
+    // Map -14..134 (148 units) cleanly into widget bounds with zero clipping
+    final scale = size.width / 148.0;
     canvas.save();
     canvas.scale(scale, scale);
+    canvas.translate(14, 14);
 
     final swooshFill =
         isDark ? const Color(0xFFC8F4D4) : const Color(0xFF69BE86);
@@ -70,7 +76,7 @@ class _KovaLogoPainter extends CustomPainter {
     // 1. Left Leaf (0.38 -> 0.88)
     final pLeafL = _seg(0.38, 0.88);
     if (pLeafL > 0) {
-      final s = _easeOutBack(pLeafL, 1.6);
+      final s = _easeOutBack(pLeafL, 1.45);
       final rot = (1 - _easeOutCubic(pLeafL)) * 0.42;
       canvas.save();
       canvas.translate(80, 48);
@@ -92,7 +98,7 @@ class _KovaLogoPainter extends CustomPainter {
     // 2. Right Leaf (0.46 -> 0.96)
     final pLeafR = _seg(0.46, 0.96);
     if (pLeafR > 0) {
-      final s = _easeOutBack(pLeafR, 1.6);
+      final s = _easeOutBack(pLeafR, 1.45);
       final rot = -(1 - _easeOutCubic(pLeafR)) * 0.44;
       canvas.save();
       canvas.translate(79, 51);
@@ -121,10 +127,10 @@ class _KovaLogoPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // 3. Two Golden Sparkle Rays (0.42 -> 0.84)
-    final pRays = _seg(0.42, 0.84);
+    // 3. Two Golden Sparkle Rays (0.44 -> 0.86)
+    final pRays = _seg(0.44, 0.86);
     if (pRays > 0) {
-      final s = _easeOutBack(pRays, 1.8);
+      final s = _easeOutBack(pRays, 1.65);
       final dx = (1 - _easeOutCubic(pRays)) * 6;
       final dy = (1 - _easeOutCubic(pRays)) * 6;
       canvas.save();
@@ -163,7 +169,7 @@ class _KovaLogoPainter extends CustomPainter {
     // 4. Golden '$' Coin Dropping into Wallet Pocket (0.22 -> 0.78)
     final pCoin = _seg(0.22, 0.78);
     if (pCoin > 0) {
-      final dropY = (1 - _easeOutBack(pCoin, 1.35)) * -26;
+      final dropY = (1 - _easeOutBack(pCoin, 1.25)) * -24;
       final coinScale = 0.84 + 0.16 * _easeOutCubic(pCoin);
       canvas.save();
       canvas.translate(56, 56 + dropY);
@@ -178,7 +184,6 @@ class _KovaLogoPainter extends CustomPainter {
         ).createShader(const Rect.fromLTWH(36, 36, 40, 40));
       canvas.drawCircle(const Offset(56, 56), 20.5, coinPaint);
 
-      // Subtle inner specular arc on coin
       final arcPaint = Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.4
@@ -192,7 +197,6 @@ class _KovaLogoPainter extends CustomPainter {
         arcPaint,
       );
 
-      // Crisp white '$' glyph
       final tp = TextPainter(
         text: const TextSpan(
           text: r'$',
@@ -222,7 +226,6 @@ class _KovaLogoPainter extends CustomPainter {
       canvas.scale(sc, sc);
       canvas.translate(-58, -99);
 
-      // Bottom curved swoosh ribbon
       final swoosh = Path()
         ..moveTo(31, 58)
         ..cubicTo(14, 68, 13, 91, 32, 99)
@@ -235,8 +238,7 @@ class _KovaLogoPainter extends CustomPainter {
         Paint()..color = swooshFill.withValues(alpha: pWallet.clamp(0.0, 1.0)),
       );
 
-      // Wallet main body with real transparent cutout for clasp notch
-      canvas.saveLayer(const Rect.fromLTWH(0, 0, 120, 120), Paint());
+      canvas.saveLayer(const Rect.fromLTWH(-14, -14, 148, 148), Paint());
       final walletPath = Path()
         ..moveTo(27, 65)
         ..cubicTo(27, 59, 46, 56, 77, 50)
@@ -259,7 +261,6 @@ class _KovaLogoPainter extends CustomPainter {
       }
       canvas.drawPath(walletPath, walletPaint);
 
-      // Subtle lip highlight
       final lipPath = Path()
         ..moveTo(31, 64)
         ..cubicTo(47, 60, 66, 56, 86, 52);
@@ -272,7 +273,6 @@ class _KovaLogoPainter extends CustomPainter {
           ..color = walletLip.withValues(alpha: 0.75),
       );
 
-      // Clear cutout around clasp so background breathes through naturally
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           const Rect.fromLTWH(70, 66, 32, 20),
@@ -282,7 +282,6 @@ class _KovaLogoPainter extends CustomPainter {
       );
       canvas.restore();
 
-      // Clasp pill & dot
       canvas.drawRRect(
         RRect.fromRectAndRadius(
           const Rect.fromLTWH(73, 69, 26, 14),

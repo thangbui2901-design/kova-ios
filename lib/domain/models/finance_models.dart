@@ -69,6 +69,12 @@ enum AccentPreset {
     AccentPreset.mono => 'Mono',
   };
 
+  int get previewColorValue => switch (this) {
+    AccentPreset.emerald => 0xFF10B981,
+    AccentPreset.cobalt => 0xFF3B82F6,
+    AccentPreset.mono => 0xFF64748B,
+  };
+
   static AccentPreset fromKey(String raw) {
     return AccentPreset.values.firstWhere(
       (e) => e.name == raw,
@@ -83,9 +89,9 @@ enum BottomBarStyle {
   minimal;
 
   String get label => switch (this) {
-    BottomBarStyle.liquidGlass => 'Bar Kính iOS 26',
-    BottomBarStyle.native => 'Bar Đầy',
-    BottomBarStyle.minimal => 'Bar Tối giản',
+    BottomBarStyle.liquidGlass => 'Kính',
+    BottomBarStyle.native => 'Đầy',
+    BottomBarStyle.minimal => 'Tối giản',
   };
 
   static BottomBarStyle fromKey(String raw) {
@@ -217,6 +223,8 @@ class FinanceTransaction {
   final String dayLabel;
   final String timeLabel;
   final int createdAtMs;
+
+  DateTime get createdAt => DateTime.fromMillisecondsSinceEpoch(createdAtMs);
 
   FinanceTransaction copyWith({
     String? id,
@@ -389,15 +397,6 @@ class DailySpendPoint {
 
   final String dayLabel;
   final int amount;
-
-  Map<String, dynamic> toJson() => {'dayLabel': dayLabel, 'amount': amount};
-
-  factory DailySpendPoint.fromJson(Map<String, dynamic> json) {
-    return DailySpendPoint(
-      dayLabel: json['dayLabel'] as String,
-      amount: (json['amount'] as num).toInt(),
-    );
-  }
 }
 
 @immutable
@@ -475,8 +474,6 @@ class VaultSnapshot {
     required this.budgets,
     required this.goals,
     required this.recurringBills,
-    required this.dailyCurve,
-    required this.calendarSpendK,
     required this.settings,
   });
 
@@ -485,8 +482,6 @@ class VaultSnapshot {
   final Map<CategoryId, int> budgets;
   final List<SavingGoal> goals;
   final List<RecurringBill> recurringBills;
-  final List<DailySpendPoint> dailyCurve;
-  final List<int> calendarSpendK;
   final AppSettings settings;
 
   VaultSnapshot copyWith({
@@ -495,8 +490,6 @@ class VaultSnapshot {
     Map<CategoryId, int>? budgets,
     List<SavingGoal>? goals,
     List<RecurringBill>? recurringBills,
-    List<DailySpendPoint>? dailyCurve,
-    List<int>? calendarSpendK,
     AppSettings? settings,
   }) {
     return VaultSnapshot(
@@ -505,21 +498,17 @@ class VaultSnapshot {
       budgets: budgets ?? this.budgets,
       goals: goals ?? this.goals,
       recurringBills: recurringBills ?? this.recurringBills,
-      dailyCurve: dailyCurve ?? this.dailyCurve,
-      calendarSpendK: calendarSpendK ?? this.calendarSpendK,
       settings: settings ?? this.settings,
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'version': 1,
+    'version': 2,
     'wallets': wallets.map((w) => w.toJson()).toList(),
     'transactions': transactions.map((t) => t.toJson()).toList(),
     'budgets': budgets.map((k, v) => MapEntry(k.name, v)),
     'goals': goals.map((g) => g.toJson()).toList(),
     'recurringBills': recurringBills.map((r) => r.toJson()).toList(),
-    'dailyCurve': dailyCurve.map((p) => p.toJson()).toList(),
-    'calendarSpendK': calendarSpendK,
     'settings': settings.toJson(),
   };
 
@@ -530,24 +519,18 @@ class VaultSnapshot {
       budgets[CategoryId.fromKey(entry.key)] = (entry.value as num).toInt();
     }
     return VaultSnapshot(
-      wallets: (json['wallets'] as List<dynamic>)
+      wallets: (json['wallets'] as List<dynamic>? ?? const [])
           .map((e) => WalletAccount.fromJson(e as Map<String, dynamic>))
           .toList(),
-      transactions: (json['transactions'] as List<dynamic>)
+      transactions: (json['transactions'] as List<dynamic>? ?? const [])
           .map((e) => FinanceTransaction.fromJson(e as Map<String, dynamic>))
           .toList(),
       budgets: budgets,
-      goals: (json['goals'] as List<dynamic>)
+      goals: (json['goals'] as List<dynamic>? ?? const [])
           .map((e) => SavingGoal.fromJson(e as Map<String, dynamic>))
           .toList(),
-      recurringBills: (json['recurringBills'] as List<dynamic>)
+      recurringBills: (json['recurringBills'] as List<dynamic>? ?? const [])
           .map((e) => RecurringBill.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      dailyCurve: (json['dailyCurve'] as List<dynamic>)
-          .map((e) => DailySpendPoint.fromJson(e as Map<String, dynamic>))
-          .toList(),
-      calendarSpendK: (json['calendarSpendK'] as List<dynamic>)
-          .map((e) => (e as num).toInt())
           .toList(),
       settings: AppSettings.fromJson(
         json['settings'] as Map<String, dynamic>? ?? {},

@@ -15,6 +15,9 @@ class HomeTabView extends StatefulWidget {
     required this.viewModel,
     required this.scrollController,
     required this.onOpenAdd,
+    required this.onOpenTransfer,
+    required this.onOpenMonthPicker,
+    required this.onOpenAddWallet,
     required this.onOpenSettings,
     required this.onOpenTransactionDetail,
     required this.onOpenTransactionContext,
@@ -28,6 +31,9 @@ class HomeTabView extends StatefulWidget {
     String? walletId,
   })
   onOpenAdd;
+  final VoidCallback onOpenTransfer;
+  final VoidCallback onOpenMonthPicker;
+  final VoidCallback onOpenAddWallet;
   final VoidCallback onOpenSettings;
   final ValueChanged<FinanceTransaction> onOpenTransactionDetail;
   final ValueChanged<FinanceTransaction> onOpenTransactionContext;
@@ -56,7 +62,6 @@ class _HomeTabViewState extends State<HomeTabView> {
         .firstOrNull;
     final filtered = vm.filteredTransactions;
 
-    // Group transactions by day preserving insertion order
     final grouped = <String, List<FinanceTransaction>>{};
     for (final tx in filtered) {
       grouped.putIfAbsent(tx.dayLabel, () => []).add(tx);
@@ -74,7 +79,7 @@ class _HomeTabViewState extends State<HomeTabView> {
         120,
       ),
       children: [
-        // Top Header Bar
+        // Top Header Bar with crisp Gear Settings icon
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -82,7 +87,7 @@ class _HomeTabViewState extends State<HomeTabView> {
               child: GestureDetector(
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  vm.toggleMonth();
+                  widget.onOpenMonthPicker();
                 },
                 child: Container(
                   padding: const EdgeInsets.fromLTRB(6, 6, 10, 6),
@@ -115,7 +120,7 @@ class _HomeTabViewState extends State<HomeTabView> {
                       const SizedBox(width: 7),
                       Flexible(
                         child: Text(
-                          'Tháng ${vm.selectedMonth}, 2026',
+                          'Tháng ${vm.selectedMonth}, ${vm.selectedYear}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: p.textStyle(
@@ -162,10 +167,11 @@ class _HomeTabViewState extends State<HomeTabView> {
                   },
                 ),
                 const SizedBox(width: 6),
+                // Crisp native iOS Settings Gear icon (Ảnh 1!)
                 KovaCircleButton(
-                  icon: CupertinoIcons.slider_horizontal_3,
+                  icon: CupertinoIcons.gear_alt_fill,
                   size: 36,
-                  tooltip: 'Cài đặt & Bảo mật',
+                  tooltip: 'Cài đặt',
                   onTap: widget.onOpenSettings,
                 ),
               ],
@@ -192,7 +198,7 @@ class _HomeTabViewState extends State<HomeTabView> {
                     style: p.textStyle(size: 14),
                     decoration: InputDecoration(
                       border: InputBorder.none,
-                      hintText: 'Tìm Highlands, Grab, Uniqlo...',
+                      hintText: 'Tìm Highlands, Grab, Shopee...',
                       hintStyle: p.textStyle(size: 14, color: p.muted),
                     ),
                   ),
@@ -315,7 +321,7 @@ class _HomeTabViewState extends State<HomeTabView> {
 
               const SizedBox(height: 22),
 
-              // 4 Signature iOS Circular Action Buttons
+              // 4 Signature iOS Circular Action Buttons — ALL wired to real actions!
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
@@ -338,7 +344,7 @@ class _HomeTabViewState extends State<HomeTabView> {
                     icon: CupertinoIcons.arrow_right_arrow_left,
                     background: p.card,
                     iconColor: p.text,
-                    onTap: () => vm.setActiveTab(2),
+                    onTap: widget.onOpenTransfer,
                   ),
                   _QuickActionCircle(
                     label: 'Gõ nhanh',
@@ -357,7 +363,7 @@ class _HomeTabViewState extends State<HomeTabView> {
 
           const SizedBox(height: 24),
 
-          // Interactive Apple-Storage Spending Pulse Hero Card
+          // Spending Pulse Hero Card
           KovaSurfaceCard(
             hero: true,
             child: Column(
@@ -441,7 +447,9 @@ class _HomeTabViewState extends State<HomeTabView> {
                           child: Text(
                             focusedCat != null && totCat > 0
                                 ? '${((focusedCat.totalAmount / totCat) * 100).round()}% tổng chi'
-                                : '${VnFormat.shortVnd(vm.dailySafeSpend)} / ngày',
+                                : vm.totalBudget > 0
+                                ? '${VnFormat.shortVnd(vm.dailySafeSpend)} / ngày'
+                                : 'Chưa đặt mức',
                             style: p.textStyle(
                               size: 11.5,
                               weight: FontWeight.w600,
@@ -452,7 +460,9 @@ class _HomeTabViewState extends State<HomeTabView> {
                         ),
                         const SizedBox(height: 5),
                         Text(
-                          'Mức ${VnFormat.shortVnd(vm.totalBudget)}',
+                          vm.totalBudget > 0
+                              ? 'Mức ${VnFormat.shortVnd(vm.totalBudget)}'
+                              : 'Cài ở tab Quỹ',
                           style: p.textStyle(
                             size: 11.5,
                             color: p.muted,
@@ -466,113 +476,120 @@ class _HomeTabViewState extends State<HomeTabView> {
 
                 const SizedBox(height: 16),
 
-                // Interactive Multi-Segment Apple Storage Bar
-                SizedBox(
-                  height: 14,
-                  child: Row(
-                    children: [
-                      for (var i = 0; i < cats.length; i++) ...[
-                        if (i > 0) const SizedBox(width: 5),
-                        Expanded(
-                          flex: ((cats[i].totalAmount /
-                                      (totCat == 0 ? 1 : totCat)) *
-                                  100)
-                              .round()
-                              .clamp(8, 100),
-                          child: GestureDetector(
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              vm.togglePulseCategory(cats[i].category);
-                            },
-                            child: TweenAnimationBuilder<double>(
-                              tween: Tween<double>(
-                                end: vm.activePulseCategory == cats[i].category
-                                    ? 1.24
-                                    : 1.0,
-                              ),
-                              duration: const Duration(milliseconds: 220),
-                              curve: Curves.easeOutCubic,
-                              builder: (context, sy, child) => Transform.scale(
-                                scaleY: sy,
-                                child: child,
-                              ),
-                              child: AnimatedOpacity(
-                                duration: const Duration(milliseconds: 200),
-                                opacity:
-                                    vm.activePulseCategory != null &&
-                                        vm.activePulseCategory !=
-                                            cats[i].category
-                                    ? 0.25
-                                    : 1.0,
-                                child: Container(
-                                  decoration: BoxDecoration(
-                                    color: Color(cats[i].category.colorValue),
-                                    borderRadius: BorderRadius.circular(999),
+                if (cats.isEmpty)
+                  Container(
+                    height: 12,
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: p.cardSub,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  )
+                else ...[
+                  SizedBox(
+                    height: 14,
+                    child: Row(
+                      children: [
+                        for (var i = 0; i < cats.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 5),
+                          Expanded(
+                            flex: ((cats[i].totalAmount /
+                                        (totCat == 0 ? 1 : totCat)) *
+                                    100)
+                                .round()
+                                .clamp(8, 100),
+                            child: GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                vm.togglePulseCategory(cats[i].category);
+                              },
+                              child: TweenAnimationBuilder<double>(
+                                tween: Tween<double>(
+                                  end: vm.activePulseCategory ==
+                                          cats[i].category
+                                      ? 1.24
+                                      : 1.0,
+                                ),
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutQuart,
+                                builder: (context, sy, child) =>
+                                    Transform.scale(scaleY: sy, child: child),
+                                child: AnimatedOpacity(
+                                  duration: const Duration(milliseconds: 180),
+                                  opacity:
+                                      vm.activePulseCategory != null &&
+                                          vm.activePulseCategory !=
+                                              cats[i].category
+                                      ? 0.25
+                                      : 1.0,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: Color(cats[i].category.colorValue),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 14),
-
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 6,
-                  children: cats.take(4).map((c) {
-                    final pct = totCat == 0
-                        ? 0
-                        : ((c.totalAmount / totCat) * 100).round();
-                    final selected = vm.activePulseCategory == c.category;
-                    return GestureDetector(
-                      onTap: () => vm.togglePulseCategory(c.category),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(c.category.colorValue),
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            '${c.category.displayName} ',
-                            style: p.textStyle(
-                              size: 12,
-                              weight: selected
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                              color: selected ? p.text : p.muted,
-                            ),
-                          ),
-                          Text(
-                            '$pct%',
-                            style: p.textStyle(
-                              size: 12,
-                              weight: FontWeight.w700,
-                              tabular: true,
-                            ),
-                          ),
                         ],
-                      ),
-                    );
-                  }).toList(),
-                ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 6,
+                    children: cats.take(4).map((c) {
+                      final pct = totCat == 0
+                          ? 0
+                          : ((c.totalAmount / totCat) * 100).round();
+                      final selected = vm.activePulseCategory == c.category;
+                      return GestureDetector(
+                        onTap: () => vm.togglePulseCategory(c.category),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Color(c.category.colorValue),
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              '${c.category.displayName} ',
+                              style: p.textStyle(
+                                size: 12,
+                                weight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: selected ? p.text : p.muted,
+                              ),
+                            ),
+                            Text(
+                              '$pct%',
+                              style: p.textStyle(
+                                size: 12,
+                                weight: FontWeight.w700,
+                                tabular: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
               ],
             ),
           ),
 
           const SizedBox(height: 22),
 
-          // Textured Mini Bank Cards Carousel
+          // My Wallets Mini Carousel (or clean Empty CTA)
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -584,140 +601,204 @@ class _HomeTabViewState extends State<HomeTabView> {
                 onTap: () {
                   if (vm.walletFilterId != null) {
                     vm.toggleWalletFilter(null);
+                  } else if (vm.wallets.isEmpty) {
+                    widget.onOpenAddWallet();
                   } else {
                     vm.setActiveTab(2);
                   }
                 },
                 child: Text(
-                  vm.walletFilterId != null ? 'Hiện tất cả' : 'Xem tất cả',
+                  vm.walletFilterId != null
+                      ? 'Hiện tất cả'
+                      : (vm.wallets.isEmpty ? '+ Thêm ví' : 'Xem tất cả'),
                   style: p.textStyle(
                     size: 12.5,
                     weight: FontWeight.w600,
-                    color: vm.walletFilterId != null ? p.accent : p.muted,
+                    color: (vm.walletFilterId != null || vm.wallets.isEmpty)
+                        ? p.accent
+                        : p.muted,
                   ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          SizedBox(
-            height: 108,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              itemCount: vm.wallets.length.clamp(0, 5),
-              separatorBuilder: (_, _) => const SizedBox(width: 12),
-              itemBuilder: (context, idx) {
-                final w = vm.wallets[idx];
-                final selected = vm.walletFilterId == w.id;
-                return GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    vm.toggleWalletFilter(w.id);
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    width: 150,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(22),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: w.gradientColors.map(Color.new).toList(),
+          if (vm.wallets.isEmpty)
+            GestureDetector(
+              onTap: widget.onOpenAddWallet,
+              child: KovaSurfaceCard(
+                radius: 22,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 16,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: p.accentSoft,
+                        borderRadius: BorderRadius.circular(14),
                       ),
-                      border: selected
-                          ? Border.all(color: p.accent, width: 2.2)
-                          : null,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(w.colorValue).withValues(alpha: 0.28),
-                          blurRadius: 18,
-                          spreadRadius: -5,
-                          offset: const Offset(0, 10),
-                        ),
-                      ],
+                      child: Icon(
+                        CupertinoIcons.plus,
+                        size: 19,
+                        color: p.accent,
+                      ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                w.name,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Thêm ví hoặc thẻ ngân hàng',
+                            style: p.textStyle(
+                              size: 13.5,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Vietcombank, MoMo, Techcombank, Tiền mặt...',
+                            style: p.textStyle(size: 12, color: p.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(CupertinoIcons.chevron_right, size: 15, color: p.muted),
+                  ],
+                ),
+              ),
+            )
+          else
+            SizedBox(
+              height: 108,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                physics: const BouncingScrollPhysics(),
+                itemCount: vm.wallets.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                itemBuilder: (context, idx) {
+                  final w = vm.wallets[idx];
+                  final selected = vm.walletFilterId == w.id;
+                  return GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      vm.toggleWalletFilter(w.id);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: 150,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(22),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: w.gradientColors.map(Color.new).toList(),
+                        ),
+                        border: selected
+                            ? Border.all(color: p.accent, width: 2.2)
+                            : null,
+                        boxShadow: [
+                          BoxShadow(
+                            color: Color(w.colorValue).withValues(alpha: 0.26),
+                            blurRadius: 16,
+                            spreadRadius: -5,
+                            offset: const Offset(0, 9),
+                          ),
+                        ],
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  w.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                w.cardNumber.length >= 4
+                                    ? w.cardNumber.substring(
+                                        w.cardNumber.length - 4,
+                                      )
+                                    : w.cardNumber,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.65),
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                w.label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.7),
+                                  fontSize: 11,
                                 ),
                               ),
-                            ),
-                            Text(
-                              w.cardNumber.length >= 4
-                                  ? w.cardNumber.substring(
-                                      w.cardNumber.length - 4,
-                                    )
-                                  : w.cardNumber,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.65),
-                                fontSize: 11,
-                              ),
-                            ),
-                          ],
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              w.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.7),
-                                fontSize: 11,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            PrivacyBlurMorph(
-                              isPrivate: vm.isPrivate,
-                              child: Text(
-                                '${w.balance < 0 ? '−' : ''}${VnFormat.shortVnd(w.balance)}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w700,
+                              const SizedBox(height: 2),
+                              PrivacyBlurMorph(
+                                isPrivate: vm.isPrivate,
+                                child: Text(
+                                  '${w.balance < 0 ? '−' : ''}${VnFormat.shortVnd(w.balance)}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
-                        ),
-                      ],
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                );
-              },
+                  );
+                },
+              ),
             ),
-          ),
         ],
 
         const SizedBox(height: 22),
 
-        // Grouped Transactions Feed
+        // Grouped Transactions Feed (or clean Empty State)
         if (grouped.isEmpty)
           KovaSurfaceCard(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Center(
-                child: Text(
-                  'Chưa có giao dịch phù hợp.',
-                  style: p.textStyle(size: 13, color: p.muted),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            child: Column(
+              children: [
+                Text(
+                  vm.searchQuery.isNotEmpty
+                      ? 'Không tìm thấy giao dịch phù hợp'
+                      : 'Chưa có giao dịch trong tháng ${vm.selectedMonth}',
+                  style: p.textStyle(size: 14, weight: FontWeight.w600),
                 ),
-              ),
+                const SizedBox(height: 6),
+                Text(
+                  'Chạm nút + bên dưới hoặc "Gõ nhanh" để ghi khoản thu chi đầu tiên.',
+                  textAlign: TextAlign.center,
+                  style: p.textStyle(size: 12.5, color: p.muted, height: 1.4),
+                ),
+              ],
             ),
           )
         else
@@ -760,7 +841,7 @@ class _HomeTabViewState extends State<HomeTabView> {
               padding: const EdgeInsets.all(8),
               child: Column(
                 children: entry.value.map((tx) {
-                  final walletName = vm.walletById(tx.walletId)?.name ?? '';
+                  final walletName = vm.walletById(tx.walletId)?.name ?? 'Ví';
                   return _SwipeableTransactionRow(
                     key: ValueKey(tx.id),
                     tx: tx,
@@ -817,10 +898,7 @@ class _QuickActionCircle extends StatelessWidget {
             child: Icon(icon, size: 20, color: iconColor),
           ),
           const SizedBox(height: 7),
-          Text(
-            label,
-            style: p.textStyle(size: 12, weight: FontWeight.w500),
-          ),
+          Text(label, style: p.textStyle(size: 12, weight: FontWeight.w500)),
         ],
       ),
     );
@@ -869,7 +947,6 @@ class _SwipeableTransactionRowState extends State<_SwipeableTransactionRow> {
       child: Stack(
         alignment: Alignment.centerRight,
         children: [
-          // Revealed left-swipe actions: Duplicate & Delete
           Padding(
             padding: const EdgeInsets.only(right: 6),
             child: Row(
@@ -917,8 +994,6 @@ class _SwipeableTransactionRowState extends State<_SwipeableTransactionRow> {
               ],
             ),
           ),
-
-          // Foreground draggable row
           GestureDetector(
             onTap: () {
               if (_dragOffset < -20) {
@@ -944,7 +1019,7 @@ class _SwipeableTransactionRowState extends State<_SwipeableTransactionRow> {
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
+              curve: Curves.easeOutQuart,
               transform: Matrix4.translationValues(_dragOffset, 0, 0),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               decoration: BoxDecoration(

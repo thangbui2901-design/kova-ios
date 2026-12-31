@@ -11,13 +11,6 @@ import '../../../core/theme/kova_theme.dart';
 
 enum _AddPickerTray { none, category, wallet }
 
-/// Ultra-clean Apple Cash / Revolut style Quick Add Sheet:
-/// - Interactive drag-to-dismiss handle driving background stage un-scale
-/// - Collapsible offline Vietnamese smart-input bar
-/// - Giant tabular amount focus area + inline '+' math
-/// - ONE unified iOS Grouped Inset Card (Category | Wallet + expandable tray + Note)
-/// - ONE unified 4-column quick-amount accessory strip (+50k..+500k)
-/// - Open borderless 3-column keypad + animated green checkmark save morph
 class AddTransactionSheet extends StatefulWidget {
   const AddTransactionSheet({
     super.key,
@@ -25,7 +18,7 @@ class AddTransactionSheet extends StatefulWidget {
     required this.initialType,
     required this.initialWalletId,
     required this.focusSmartOnOpen,
-    required this.onDragProgress,
+    required this.onRequestAddWallet,
     required this.onDismissed,
   });
 
@@ -33,7 +26,7 @@ class AddTransactionSheet extends StatefulWidget {
   final TransactionType initialType;
   final String initialWalletId;
   final bool focusSmartOnOpen;
-  final ValueChanged<double> onDragProgress;
+  final VoidCallback onRequestAddWallet;
   final VoidCallback onDismissed;
 
   @override
@@ -91,7 +84,10 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
   int get _currentAmount => widget.viewModel.parser.evaluateExpression(_expr);
 
   void _onSmartChanged(String raw) {
-    final parsed = widget.viewModel.parser.parse(raw);
+    final parsed = widget.viewModel.parser.parse(
+      raw,
+      availableWallets: widget.viewModel.wallets,
+    );
     setState(() {
       if (parsed.amount > 0) {
         _expr = '${parsed.amount}';
@@ -147,6 +143,23 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       widget.viewModel.showToast('Hãy nhập số tiền');
       return;
     }
+
+    // If user hasn't added any wallet yet, auto-create a clean "Tiền mặt" wallet
+    var targetWalletId = _walletId;
+    if (widget.viewModel.wallets.isEmpty) {
+      final created = await widget.viewModel.addWallet(
+        name: 'Tiền mặt',
+        label: 'Ví cá nhân',
+        initialBalance: 0,
+        network: CardNetwork.ewallet,
+        colorValue: 0xFFD97706,
+        gradientColors: const [0xFFD97706, 0xFF92400E],
+      );
+      targetWalletId = created.id;
+    } else if (widget.viewModel.walletById(targetWalletId) == null) {
+      targetWalletId = widget.viewModel.wallets.first.id;
+    }
+
     HapticFeedback.mediumImpact();
     setState(() => _savedMorph = true);
 
@@ -154,11 +167,11 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       amount: amount,
       type: _type,
       categoryId: _category,
-      walletId: _walletId,
+      walletId: targetWalletId,
       title: _noteCtrl.text,
     );
 
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await Future<void>.delayed(const Duration(milliseconds: 260));
     if (mounted) widget.onDismissed();
   }
 
@@ -190,23 +203,27 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
         ),
         decoration: BoxDecoration(
           color: p.card,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(36)),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
           boxShadow: const [
             BoxShadow(
               color: Color(0x66000000),
               blurRadius: 48,
-              offset: Offset(0, -16),
+              offset: Offset(0, -14),
             ),
           ],
         ),
         child: SafeArea(
           top: false,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+            padding: EdgeInsets.fromLTRB(
+              20,
+              4,
+              20,
+              MediaQuery.viewInsetsOf(context).bottom + 18,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Interactive Drag-to-Dismiss Handle
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onVerticalDragUpdate: (d) {
@@ -216,7 +233,6 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                         420.0,
                       );
                     });
-                    widget.onDragProgress((_dragOffsetY / 260.0).clamp(0.0, 1.0));
                   },
                   onVerticalDragEnd: (d) {
                     if (_dragOffsetY > 95 ||
@@ -224,7 +240,6 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                       widget.onDismissed();
                     } else {
                       setState(() => _dragOffsetY = 0);
-                      widget.onDragProgress(0);
                     }
                   },
                   child: Padding(
@@ -234,7 +249,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                         width: 40,
                         height: 5,
                         decoration: BoxDecoration(
-                          color: p.text.withValues(alpha: 0.22),
+                          color: p.text.withValues(alpha: 0.2),
                           borderRadius: BorderRadius.circular(999),
                         ),
                       ),
@@ -242,7 +257,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                   ),
                 ),
 
-                // 1. Compact 3-part Header: Close | Chi tiêu/Thu nhập | Smart ⚡
+                // 1. Clean 3-part Header
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -262,7 +277,6 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                         ),
                       ),
                     ),
-
                     Container(
                       padding: const EdgeInsets.all(4),
                       decoration: BoxDecoration(
@@ -277,7 +291,6 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                         ],
                       ),
                     ),
-
                     GestureDetector(
                       onTap: () {
                         HapticFeedback.selectionClick();
@@ -289,7 +302,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                         }
                       },
                       child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 200),
+                        duration: const Duration(milliseconds: 180),
                         width: 36,
                         height: 36,
                         decoration: BoxDecoration(
@@ -306,9 +319,9 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                   ],
                 ),
 
-                // Collapsible Vietnamese Smart Input Bar
+                // Collapsible Vietnamese Smart Input Bar with live submit
                 AnimatedCrossFade(
-                  duration: const Duration(milliseconds: 200),
+                  duration: const Duration(milliseconds: 180),
                   crossFadeState: _smartOpen
                       ? CrossFadeState.showFirst
                       : CrossFadeState.showSecond,
@@ -335,11 +348,12 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                             controller: _smartCtrl,
                             focusNode: _smartFocus,
                             onChanged: _onSmartChanged,
+                            onSubmitted: (_) => _save(),
                             style: p.textStyle(size: 13),
                             decoration: InputDecoration(
                               isDense: true,
                               border: InputBorder.none,
-                              hintText: 'Gõ nhanh: phở bò 55k momo...',
+                              hintText: 'Gõ nhanh: cà phê highlands 55k...',
                               hintStyle: p.textStyle(size: 13, color: p.muted),
                             ),
                           ),
@@ -350,7 +364,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                   secondChild: const SizedBox.shrink(),
                 ),
 
-                // 2. Hero Amount Focus Area with Micro-Pop
+                // 2. Hero Amount Focus Area
                 Padding(
                   padding: const EdgeInsets.only(top: 16, bottom: 18),
                   child: Column(
@@ -368,9 +382,9 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                       ),
                       TweenAnimationBuilder<double>(
                         key: ValueKey(_amtPopTick),
-                        tween: Tween(begin: 1.045, end: 1.0),
-                        duration: const Duration(milliseconds: 170),
-                        curve: Curves.easeOutCubic,
+                        tween: Tween(begin: 1.04, end: 1.0),
+                        duration: const Duration(milliseconds: 150),
+                        curve: Curves.easeOutQuart,
                         builder: (context, sc, child) =>
                             Transform.scale(scale: sc, child: child),
                         child: Text.rich(
@@ -404,7 +418,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                   ),
                 ),
 
-                // 3. ONE Unified iOS Grouped Inset Card (Category | Wallet + Tray + Note)
+                // 3. ONE Unified iOS Grouped Inset Card
                 Container(
                   decoration: BoxDecoration(
                     color: p.cardSub,
@@ -487,6 +501,10 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                                 behavior: HitTestBehavior.opaque,
                                 onTap: () {
                                   HapticFeedback.selectionClick();
+                                  if (vm.wallets.isEmpty) {
+                                    widget.onRequestAddWallet();
+                                    return;
+                                  }
                                   setState(() {
                                     _tray = _tray == _AddPickerTray.wallet
                                         ? _AddPickerTray.none
@@ -519,14 +537,14 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                                               shape: BoxShape.circle,
                                               color: Color(
                                                 curWallet?.colorValue ??
-                                                    0xFF059669,
+                                                    0xFFD97706,
                                               ),
                                             ),
                                           ),
                                           const SizedBox(width: 7),
                                           Expanded(
                                             child: Text(
-                                              curWallet?.name ?? 'Ví',
+                                              curWallet?.name ?? 'Tiền mặt (mới)',
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
                                               style: p.textStyle(
@@ -551,7 +569,6 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                         ),
                       ),
 
-                      // Nested Expandable Picker Tray
                       if (_tray != _AddPickerTray.none) ...[
                         Divider(
                           height: 1,
@@ -600,7 +617,6 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                         color: p.muted.withValues(alpha: 0.14),
                       ),
 
-                      // Integrated Note Row
                       Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 15,
@@ -624,7 +640,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                                   contentPadding: const EdgeInsets.symmetric(
                                     vertical: 10,
                                   ),
-                                  hintText: 'Thêm ghi chú (vd: Cà phê sáng)...',
+                                  hintText: 'Thêm ghi chú (vd: Highlands, Grab)...',
                                   hintStyle: p.textStyle(
                                     size: 13,
                                     color: p.muted,
@@ -688,7 +704,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
 
                 const SizedBox(height: 10),
 
-                // 5. Open Borderless 3-Column Apple Cash Keypad
+                // 5. Open Borderless 3-Column Keypad
                 GridView.count(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
@@ -739,7 +755,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
 
                 const SizedBox(height: 10),
 
-                // 6. Bottom '+' Math Circle + Live Amount CTA Morphing to Green Checkmark
+                // 6. Bottom '+' Math Circle + Live Amount CTA
                 Row(
                   children: [
                     GestureDetector(
@@ -767,7 +783,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                       child: GestureDetector(
                         onTap: _save,
                         child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 220),
+                          duration: const Duration(milliseconds: 200),
                           height: 48,
                           decoration: BoxDecoration(
                             color: _savedMorph
@@ -838,7 +854,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
         });
       },
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+        duration: const Duration(milliseconds: 160),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
         decoration: BoxDecoration(
           color: on ? p.card : Colors.transparent,

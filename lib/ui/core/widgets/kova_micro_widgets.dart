@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../domain/utils/vn_format.dart';
 import '../theme/kova_theme.dart';
 
-/// Borderless elevated card following Kova's two-tier surface elevation spec.
+/// Pure borderless elevated card following Kova's two-tier surface elevation spec.
 class KovaSurfaceCard extends StatelessWidget {
   const KovaSurfaceCard({
     super.key,
@@ -26,27 +26,19 @@ class KovaSurfaceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 240),
-      curve: Curves.easeOutCubic,
+    return Container(
       padding: padding,
       decoration: BoxDecoration(
         color: color ?? p.card,
         borderRadius: BorderRadius.circular(radius),
         boxShadow: hero ? p.elev2 : p.elev1,
-        border: p.isDark
-            ? Border.all(
-                color: Colors.white.withValues(alpha: hero ? 0.08 : 0.055),
-                width: 0.7,
-              )
-            : null,
       ),
       child: child,
     );
   }
 }
 
-/// Smooth glass-mist privacy blur morph instead of abrupt text snapping.
+/// GPU-friendly privacy mist morph — zero shader overhead when visible!
 class PrivacyBlurMorph extends StatelessWidget {
   const PrivacyBlurMorph({
     super.key,
@@ -61,25 +53,21 @@ class PrivacyBlurMorph extends StatelessWidget {
   Widget build(BuildContext context) {
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(end: isPrivate ? 1.0 : 0.0),
-      duration: const Duration(milliseconds: 280),
-      curve: Curves.easeOutCubic,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutQuart,
       builder: (context, value, inner) {
-        final sigma = value * 10.0;
-        final scale = 1.0 - (value * 0.035);
-        final opacity = 1.0 - (value * 0.36);
+        if (value <= 0.01) return inner!;
+        final sigma = value * 9.0;
+        final scale = 1.0 - (value * 0.03);
+        final opacity = 1.0 - (value * 0.34);
         return Transform.scale(
           scale: scale,
           child: Opacity(
             opacity: opacity,
-            child: sigma > 0.1
-                ? ImageFiltered(
-                    imageFilter: ImageFilter.blur(
-                      sigmaX: sigma,
-                      sigmaY: sigma,
-                    ),
-                    child: inner,
-                  )
-                : inner,
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+              child: inner,
+            ),
           ),
         );
       },
@@ -96,7 +84,7 @@ class RollingVndText extends StatelessWidget {
     required this.style,
     this.suffixStyle,
     this.showCurrency = true,
-    this.duration = const Duration(milliseconds: 520),
+    this.duration = const Duration(milliseconds: 420),
   });
 
   final int amount;
@@ -110,7 +98,7 @@ class RollingVndText extends StatelessWidget {
     return TweenAnimationBuilder<double>(
       tween: Tween<double>(end: amount.toDouble()),
       duration: duration,
-      curve: Curves.easeOutCubic,
+      curve: Curves.easeOutQuart,
       builder: (context, value, _) {
         final rounded = value.round();
         final prefix = rounded < 0 ? '−' : '';
@@ -160,44 +148,46 @@ class MicroRingGauge extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
     final clamped = percent.clamp(0, 100);
-    return SizedBox(
-      width: size,
-      height: size,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween<double>(begin: 0, end: clamped / 100.0),
-        duration: const Duration(milliseconds: 680),
-        curve: Curves.easeOutCubic,
-        builder: (context, progress, _) {
-          return CustomPaint(
-            painter: _RingPainter(
-              progress: progress,
-              trackColor: p.cardSub,
-              activeColor: color,
-              strokeWidth: strokeWidth,
-            ),
-            child: Center(
-              child: centerDot
-                  ? Container(
-                      width: 8,
-                      height: 8,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: color,
-                      ),
-                    )
-                  : showLabel
-                  ? Text(
-                      '$clamped%',
-                      style: p.textStyle(
-                        size: 11,
-                        weight: FontWeight.w600,
-                        tabular: true,
-                      ),
-                    )
-                  : null,
-            ),
-          );
-        },
+    return RepaintBoundary(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: 0, end: clamped / 100.0),
+          duration: const Duration(milliseconds: 560),
+          curve: Curves.easeOutQuart,
+          builder: (context, progress, _) {
+            return CustomPaint(
+              painter: _RingPainter(
+                progress: progress,
+                trackColor: p.cardSub,
+                activeColor: color,
+                strokeWidth: strokeWidth,
+              ),
+              child: Center(
+                child: centerDot
+                    ? Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: color,
+                        ),
+                      )
+                    : showLabel
+                    ? Text(
+                        '$clamped%',
+                        style: p.textStyle(
+                          size: 11,
+                          weight: FontWeight.w600,
+                          tabular: true,
+                        ),
+                      )
+                    : null,
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -269,7 +259,7 @@ class _ShimmerSweepOverlayState extends State<ShimmerSweepOverlay>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 780),
+      duration: const Duration(milliseconds: 700),
     )..forward();
   }
 
@@ -282,33 +272,35 @@ class _ShimmerSweepOverlayState extends State<ShimmerSweepOverlay>
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: _ctrl,
-        builder: (context, _) {
-          final x = -1.4 + Curves.easeOutCubic.transform(_ctrl.value) * 3.2;
-          final alpha = math.sin(_ctrl.value * math.pi).clamp(0.0, 1.0) * 0.34;
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(26),
-            child: FractionalTranslation(
-              translation: Offset(x, 0),
-              child: Transform(
-                transform: Matrix4.skewX(-0.3),
-                child: Container(
-                  width: 140,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        Colors.white.withValues(alpha: 0),
-                        Colors.white.withValues(alpha: alpha),
-                        Colors.white.withValues(alpha: 0),
-                      ],
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (context, _) {
+            final x = -1.4 + Curves.easeOutQuart.transform(_ctrl.value) * 3.2;
+            final alpha = math.sin(_ctrl.value * math.pi).clamp(0.0, 1.0) * 0.34;
+            return ClipRRect(
+              borderRadius: BorderRadius.circular(26),
+              child: FractionalTranslation(
+                translation: Offset(x, 0),
+                child: Transform(
+                  transform: Matrix4.skewX(-0.3),
+                  child: Container(
+                    width: 140,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.white.withValues(alpha: 0),
+                          Colors.white.withValues(alpha: alpha),
+                          Colors.white.withValues(alpha: 0),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }
@@ -342,7 +334,7 @@ class _ConfettiBurstOverlayState extends State<ConfettiBurstOverlay>
     super.initState();
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 920),
+      duration: const Duration(milliseconds: 900),
     );
     _bits = _generateBits();
   }
@@ -382,19 +374,21 @@ class _ConfettiBurstOverlayState extends State<ConfettiBurstOverlay>
   Widget build(BuildContext context) {
     if (widget.tick == 0) return const SizedBox.shrink();
     return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: _ctrl,
-        builder: (context, _) {
-          if (!_ctrl.isAnimating && _ctrl.value == 1.0) {
-            return const SizedBox.shrink();
-          }
-          final t = Curves.easeOutQuart.transform(_ctrl.value);
-          final opacity = (1.0 - _ctrl.value).clamp(0.0, 1.0);
-          return CustomPaint(
-            painter: _ConfettiPainter(bits: _bits, t: t, opacity: opacity),
-            size: Size.infinite,
-          );
-        },
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (context, _) {
+            if (!_ctrl.isAnimating && _ctrl.value == 1.0) {
+              return const SizedBox.shrink();
+            }
+            final t = Curves.easeOutQuart.transform(_ctrl.value);
+            final opacity = (1.0 - _ctrl.value).clamp(0.0, 1.0);
+            return CustomPaint(
+              painter: _ConfettiPainter(bits: _bits, t: t, opacity: opacity),
+              size: Size.infinite,
+            );
+          },
+        ),
       ),
     );
   }
@@ -449,7 +443,7 @@ class _ConfettiPainter extends CustomPainter {
       oldDelegate.t != t || oldDelegate.opacity != opacity;
 }
 
-/// Floating Dynamic Island Toast with optional Undo pill button.
+/// Floating Toast with optional Undo pill button.
 class KovaDynamicToast extends StatelessWidget {
   const KovaDynamicToast({
     super.key,
@@ -470,7 +464,7 @@ class KovaDynamicToast extends StatelessWidget {
       ignoring: !visible,
       child: AnimatedSlide(
         duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutCubic,
+        curve: Curves.easeOutQuart,
         offset: visible ? Offset.zero : const Offset(0, -0.6),
         child: AnimatedOpacity(
           duration: const Duration(milliseconds: 200),
@@ -531,7 +525,7 @@ class KovaDynamicToast extends StatelessWidget {
   }
 }
 
-/// Tactile circular elevated icon button used in headers and Home quick actions.
+/// Borderless elevated circular icon button used in headers and Home quick actions.
 class KovaCircleButton extends StatelessWidget {
   const KovaCircleButton({
     super.key,
@@ -562,12 +556,6 @@ class KovaCircleButton extends StatelessWidget {
           shape: BoxShape.circle,
           color: backgroundColor ?? p.card,
           boxShadow: p.elevBtn,
-          border: p.isDark
-              ? Border.all(
-                  color: Colors.white.withValues(alpha: 0.08),
-                  width: 0.7,
-                )
-              : null,
         ),
         child: Icon(icon, size: size * 0.48, color: color ?? p.text),
       ),

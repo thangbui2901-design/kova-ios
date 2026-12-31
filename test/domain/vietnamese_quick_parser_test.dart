@@ -15,7 +15,7 @@ void main() {
       expect(res.note, equals('Phở bò'));
     });
 
-    test('parses million sub-unit format like 1tr290 on VIB card', () {
+    test('parses million sub-unit format like 1tr290 and detects real brands', () {
       final res = parser.parse('Uniqlo áo khoác 1tr290 vib');
       expect(res.amount, equals(1290000));
       expect(res.type, equals(TransactionType.expense));
@@ -23,14 +23,34 @@ void main() {
       expect(res.walletId, equals('vib'));
       expect(res.brandLogo, equals('uniqlo'));
       expect(res.brandColorValue, equals(0xFFE60012));
+
+      expect(parser.detectBrand('Netflix 4K', CategoryId.fun).logoKey, 'netflix');
+      expect(parser.detectBrand('Shopee đồ gia dụng', CategoryId.shopping).logoKey, 'shopee');
+      expect(parser.detectBrand('YouTube Premium', CategoryId.fun).logoKey, 'youtube');
+      expect(parser.detectBrand('Starbucks Latte', CategoryId.food).logoKey, 'starbucks');
     });
 
-    test('parses decimal millions for income on Vietcombank', () {
-      final res = parser.parse('lương tháng 12 +24,5tr vcb');
+    test('parses decimal millions for income and matches user wallets dynamically', () {
+      const customWallet = WalletAccount(
+        id: 'w_tcb',
+        name: 'Techcombank',
+        label: 'Tài khoản chính',
+        cardNumber: '•••• 1111',
+        balance: 0,
+        badge: 'TCB',
+        network: CardNetwork.visa,
+        hasChip: true,
+        colorValue: 0xFFE11D48,
+        gradientColors: [0xFFBE123C, 0xFF7F1D1D],
+      );
+      final res = parser.parse(
+        'lương tháng 12 +24,5tr techcombank',
+        availableWallets: const [customWallet],
+      );
       expect(res.amount, equals(24500000));
       expect(res.type, equals(TransactionType.income));
       expect(res.categoryId, equals(CategoryId.income));
-      expect(res.walletId, equals('vcb'));
+      expect(res.walletId, equals('w_tcb'));
       expect(res.brandLogo, equals('salary'));
     });
 

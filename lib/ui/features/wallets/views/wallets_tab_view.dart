@@ -17,6 +17,8 @@ class WalletsTabView extends StatefulWidget {
     required this.onQuickAddForWallet,
     required this.onOpenTransferSheet,
     required this.onOpenAddWalletSheet,
+    required this.onOpenEditWalletSheet,
+    required this.onOpenAddRecurringSheet,
     required this.onOpenTransactionDetail,
   });
 
@@ -25,6 +27,8 @@ class WalletsTabView extends StatefulWidget {
   final ValueChanged<String> onQuickAddForWallet;
   final ValueChanged<WalletAccount> onOpenTransferSheet;
   final VoidCallback onOpenAddWalletSheet;
+  final ValueChanged<WalletAccount> onOpenEditWalletSheet;
+  final VoidCallback onOpenAddRecurringSheet;
   final ValueChanged<FinanceTransaction> onOpenTransactionDetail;
 
   @override
@@ -38,22 +42,7 @@ class _WalletsTabViewState extends State<WalletsTabView> {
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
     final vm = widget.viewModel;
-    final deck = vm.wallets.take(3).toList();
-    if (deck.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    final activeIdx = vm.activeWalletStackIdx.clamp(0, deck.length - 1);
-    final order = [
-      for (var i = 0; i < deck.length; i++)
-        if (i != activeIdx) i,
-      activeIdx,
-    ];
-    final front = deck[activeIdx];
-    final cardTxs = vm.transactions
-        .where((t) => t.walletId == front.id)
-        .take(4)
-        .toList();
+    final deck = vm.wallets;
 
     return ListView(
       controller: widget.scrollController,
@@ -77,7 +66,9 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${deck.length} thẻ đang liên kết · Chạm để đổi',
+                    deck.isEmpty
+                        ? 'Thêm thẻ ngân hàng hoặc ví điện tử'
+                        : '${deck.length} ví đang quản lý · Chạm thẻ để chọn',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: p.textStyle(size: 12, color: p.muted),
@@ -92,7 +83,19 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                 ],
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
+            if (deck.isNotEmpty) ...[
+              KovaCircleButton(
+                icon: CupertinoIcons.ellipsis,
+                tooltip: 'Sửa / Xóa ví đang chọn',
+                onTap: () {
+                  final active =
+                      deck[vm.activeWalletStackIdx.clamp(0, deck.length - 1)];
+                  widget.onOpenEditWalletSheet(active);
+                },
+              ),
+              const SizedBox(width: 8),
+            ],
             KovaCircleButton(
               icon: CupertinoIcons.plus,
               tooltip: 'Thêm ví mới',
@@ -103,7 +106,206 @@ class _WalletsTabViewState extends State<WalletsTabView> {
 
         const SizedBox(height: 18),
 
-        // Unclipped Apple Wallet Stacked Card Deck (52px peeking headers!)
+        if (deck.isEmpty)
+          _buildEmptyWalletsCard(p)
+        else ...[
+          _buildActiveWalletSection(p, vm, deck),
+        ],
+
+        const SizedBox(height: 18),
+
+        // Recurring Bills Card with Add & Delete support
+        KovaSurfaceCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Định kỳ sắp trừ',
+                    style: p.textStyle(size: 14.5, weight: FontWeight.w700),
+                  ),
+                  GestureDetector(
+                    onTap: widget.onOpenAddRecurringSheet,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.accentSoft,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '+ Thêm',
+                        style: p.textStyle(
+                          size: 12,
+                          weight: FontWeight.w600,
+                          color: p.accent,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (vm.recurringBills.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Center(
+                    child: Text(
+                      'Chưa có gói đăng ký hay hóa đơn định kỳ nào.',
+                      style: p.textStyle(size: 12.5, color: p.muted),
+                    ),
+                  ),
+                )
+              else
+                for (var i = 0; i < vm.recurringBills.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      BrandSquircleBadge(
+                        logoKey: vm.recurringBills[i].brandLogo,
+                        colorValue: vm.recurringBills[i].gradientColors.first,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              vm.recurringBills[i].name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: p.textStyle(
+                                size: 14,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${vm.recurringBills[i].dueDateLabel} · ${vm.recurringBills[i].walletBadge}',
+                              style: p.textStyle(size: 12, color: p.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        '${VnFormat.vnd(vm.recurringBills[i].amount)} ₫',
+                        style: p.textStyle(
+                          size: 14,
+                          weight: FontWeight.w700,
+                          tabular: true,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: () => vm.deleteRecurringBill(
+                          vm.recurringBills[i].id,
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(
+                            CupertinoIcons.minus_circle,
+                            size: 17,
+                            color: p.muted.withValues(alpha: 0.7),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmptyWalletsCard(KovaPalette p) {
+    return KovaSurfaceCard(
+      hero: true,
+      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 28),
+      child: Column(
+        children: [
+          Container(
+            width: 56,
+            height: 56,
+            decoration: BoxDecoration(
+              color: p.accentSoft,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Icon(
+              CupertinoIcons.creditcard_fill,
+              size: 26,
+              color: p.accent,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Chưa có thẻ hoặc ví nào',
+            style: p.textStyle(size: 16, weight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Thêm tài khoản ngân hàng, ví MoMo hoặc tiền mặt để theo dõi số dư tự động.',
+            textAlign: TextAlign.center,
+            style: p.textStyle(size: 13, color: p.muted, height: 1.4),
+          ),
+          const SizedBox(height: 18),
+          GestureDetector(
+            onTap: widget.onOpenAddWalletSheet,
+            child: Container(
+              height: 46,
+              padding: const EdgeInsets.symmetric(horizontal: 22),
+              decoration: BoxDecoration(
+                color: p.brand,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(CupertinoIcons.plus, size: 16, color: p.brandFg),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Thêm ví đầu tiên',
+                    style: p.textStyle(
+                      size: 13.5,
+                      weight: FontWeight.w600,
+                      color: p.brandFg,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActiveWalletSection(
+    KovaPalette p,
+    KovaViewModel vm,
+    List<WalletAccount> deck,
+  ) {
+    final activeIdx = vm.activeWalletStackIdx.clamp(0, deck.length - 1);
+    final order = [
+      for (var i = 0; i < deck.length; i++)
+        if (i != activeIdx) i,
+      activeIdx,
+    ];
+    final front = deck[activeIdx];
+    final cardTxs = vm.monthTransactions
+        .where((t) => t.walletId == front.id)
+        .take(5)
+        .toList();
+
+    return Column(
+      children: [
+        // Unclipped Apple Wallet Stacked Card Deck supporting ANY number of cards
         SizedBox(
           height: (deck.length - 1) * 52.0 + 202.0,
           child: Stack(
@@ -114,6 +316,7 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                   wallet: deck[order[layer]],
                   deckIndex: order[layer],
                   layer: layer,
+                  totalLayers: order.length,
                   isFront: layer == order.length - 1,
                   showShimmer: vm.shimmerWalletIdx == order[layer],
                   isPrivate: vm.isPrivate,
@@ -124,7 +327,6 @@ class _WalletsTabViewState extends State<WalletsTabView> {
 
         const SizedBox(height: 14),
 
-        // Credit Limit & Statement Bar (when credit card is front)
         if (front.creditLimit != null && front.creditLimit! > 0) ...[
           KovaSurfaceCard(
             radius: 22,
@@ -219,6 +421,10 @@ class _WalletsTabViewState extends State<WalletsTabView> {
               child: GestureDetector(
                 onTap: () {
                   HapticFeedback.lightImpact();
+                  if (deck.length < 2) {
+                    vm.showToast('Cần ít nhất 2 ví để chuyển tiền');
+                    return;
+                  }
                   widget.onOpenTransferSheet(front);
                 },
                 child: Container(
@@ -258,7 +464,7 @@ class _WalletsTabViewState extends State<WalletsTabView> {
               child: GestureDetector(
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  vm.filterHomeByWallet(front.id);
+                  widget.onOpenEditWalletSheet(front);
                 },
                 child: Container(
                   height: 44,
@@ -273,14 +479,10 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(
-                          CupertinoIcons.list_bullet,
-                          size: 15,
-                          color: p.text,
-                        ),
+                        Icon(CupertinoIcons.pencil, size: 14, color: p.text),
                         const SizedBox(width: 5),
                         Text(
-                          'Lịch sử',
+                          'Sửa / Xóa',
                           style: p.textStyle(
                             size: 12.5,
                             weight: FontWeight.w600,
@@ -327,7 +529,7 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   child: Text(
-                    'Chưa có giao dịch trên ví này.',
+                    'Chưa có giao dịch tháng ${vm.selectedMonth} trên ví này.',
                     style: p.textStyle(size: 12.5, color: p.muted),
                   ),
                 )
@@ -387,63 +589,6 @@ class _WalletsTabViewState extends State<WalletsTabView> {
             ],
           ),
         ),
-
-        const SizedBox(height: 18),
-
-        // Recurring Bills Card
-        KovaSurfaceCard(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Định kỳ sắp trừ',
-                style: p.textStyle(size: 14.5, weight: FontWeight.w700),
-              ),
-              const SizedBox(height: 12),
-              for (var i = 0; i < vm.recurringBills.length; i++) ...[
-                if (i > 0) const SizedBox(height: 12),
-                Row(
-                  children: [
-                    BrandSquircleBadge(
-                      logoKey: vm.recurringBills[i].brandLogo,
-                      colorValue: vm.recurringBills[i].gradientColors.first,
-                      gradientColors: vm.recurringBills[i].gradientColors,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            vm.recurringBills[i].name,
-                            style: p.textStyle(
-                              size: 14,
-                              weight: FontWeight.w600,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '${vm.recurringBills[i].dueDateLabel} · ${vm.recurringBills[i].walletBadge}',
-                            style: p.textStyle(size: 12, color: p.muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Text(
-                      '${VnFormat.vnd(vm.recurringBills[i].amount)} ₫',
-                      style: p.textStyle(
-                        size: 14,
-                        weight: FontWeight.w700,
-                        tabular: true,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
       ],
     );
   }
@@ -452,12 +597,15 @@ class _WalletsTabViewState extends State<WalletsTabView> {
     required WalletAccount wallet,
     required int deckIndex,
     required int layer,
+    required int totalLayers,
     required bool isFront,
     required bool showShimmer,
     required bool isPrivate,
   }) {
     final topY = layer * 52.0;
-    final scale = 0.93 + layer * 0.035;
+    final scale = totalLayers <= 1
+        ? 1.0
+        : (0.93 + (layer / (totalLayers - 1)) * 0.07);
     final rotX = isFront && _frontCardPointer != null
         ? (0.5 - _frontCardPointer!.dy) * 0.16
         : 0.0;
@@ -467,8 +615,8 @@ class _WalletsTabViewState extends State<WalletsTabView> {
 
     return AnimatedPositioned(
       key: ValueKey(wallet.id),
-      duration: const Duration(milliseconds: 420),
-      curve: Curves.easeOutCubic,
+      duration: const Duration(milliseconds: 380),
+      curve: Curves.easeOutQuart,
       top: topY,
       left: 0,
       right: 0,
@@ -497,11 +645,15 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                   widget.viewModel.selectWalletStackIndex(deckIndex);
                 }
               },
+              onLongPress: () {
+                HapticFeedback.mediumImpact();
+                widget.onOpenEditWalletSheet(wallet);
+              },
               child: AnimatedContainer(
                 duration: Duration(
-                  milliseconds: _frontCardPointer != null && isFront ? 70 : 400,
+                  milliseconds: _frontCardPointer != null && isFront ? 70 : 380,
                 ),
-                curve: Curves.easeOutCubic,
+                curve: Curves.easeOutQuart,
                 transformAlignment: Alignment.center,
                 transform: Matrix4.identity()
                   ..setEntry(3, 2, 0.0011)
@@ -515,18 +667,14 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                     end: Alignment.bottomRight,
                     colors: wallet.gradientColors.map(Color.new).toList(),
                   ),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.18),
-                    width: 0.8,
-                  ),
                   boxShadow: [
                     BoxShadow(
                       color: Colors.black.withValues(
-                        alpha: isFront ? 0.44 : 0.24,
+                        alpha: isFront ? 0.42 : 0.22,
                       ),
-                      blurRadius: isFront ? 38 : 18,
+                      blurRadius: isFront ? 36 : 16,
                       spreadRadius: -10,
-                      offset: Offset(0, isFront ? 20 : 8),
+                      offset: Offset(0, isFront ? 18 : 8),
                     ),
                   ],
                 ),
@@ -534,7 +682,6 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                   borderRadius: BorderRadius.circular(26),
                   child: Stack(
                     children: [
-                      // Decorative satin ring
                       Positioned(
                         right: -36,
                         bottom: -48,
@@ -550,8 +697,6 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                           ),
                         ),
                       ),
-
-                      // Specular glare on front card
                       if (isFront && _frontCardPointer != null)
                         Positioned.fill(
                           child: DecoratedBox(
@@ -570,16 +715,13 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                             ),
                           ),
                         ),
-
                       if (isFront && showShimmer)
                         const Positioned.fill(child: ShimmerSweepOverlay()),
-
                       Padding(
                         padding: const EdgeInsets.fromLTRB(22, 16, 22, 20),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            // Top Header Row (100% cleanly visible on peeking back cards)
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
@@ -646,16 +788,12 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                                   ),
                               ],
                             ),
-
-                            // Physical EMV Chip
                             Align(
                               alignment: Alignment.centerLeft,
                               child: wallet.hasChip
                                   ? const EmvChipBadge(width: 34, height: 24)
                                   : const SizedBox(height: 24),
                             ),
-
-                            // Bottom Balance + Network Logo
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               crossAxisAlignment: CrossAxisAlignment.end,

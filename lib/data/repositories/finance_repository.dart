@@ -19,15 +19,19 @@ class FinanceRepository {
 
   Future<VaultSnapshot> loadVault() async {
     await _cryptoService.ensurePasswordInitialized();
-    return _vaultService.loadOrSeed();
+    return _vaultService.loadOrCreateEmpty();
   }
 
   Future<void> saveVault(VaultSnapshot snapshot) => _vaultService.save(snapshot);
 
-  Future<VaultSnapshot> resetVault() => _vaultService.resetToSeed();
+  Future<VaultSnapshot> clearVault({AppSettings? preserveSettings}) =>
+      _vaultService.clearToEmpty(preserveSettings: preserveSettings);
 
   Future<bool> verifyPassword(String password) =>
       _cryptoService.verifyPassword(password);
+
+  Future<bool> isUsingDefaultPassword() =>
+      _cryptoService.isUsingDefaultPassword();
 
   Future<void> changePassword(String newPassword) =>
       _cryptoService.setPassword(newPassword);
