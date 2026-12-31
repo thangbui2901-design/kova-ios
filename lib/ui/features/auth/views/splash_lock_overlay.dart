@@ -183,9 +183,7 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
         ..reset()
         ..forward();
       setState(() {
-        _statusText = widget.viewModel.isUsingDefaultPassword
-            ? 'Mật khẩu chưa đúng · Mật khẩu mặc định là 123456'
-            : 'Mật khẩu chưa đúng · Vui lòng thử lại';
+        _statusText = 'Mật khẩu chưa đúng · Vui lòng thử lại';
         _statusColor = p.neg;
       });
       _passFocus.requestFocus();
@@ -449,43 +447,16 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
                                     ),
                                   ),
 
-                                  // Banking Controls + Quiet Security Footer
+                                  // Banking Controls
                                   Opacity(
                                     opacity: ctrlT,
                                     child: Transform.translate(
                                       offset: Offset(0, (1 - ctrlT) * 18),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.stretch,
-                                        children: [
-                                          _buildBankingControls(p),
-                                          const SizedBox(height: 14),
-                                          Row(
-                                            mainAxisAlignment:
-                                                MainAxisAlignment.center,
-                                            children: [
-                                              Icon(
-                                                CupertinoIcons.lock_fill,
-                                                size: 12,
-                                                color: p.muted.withValues(
-                                                  alpha: 0.6,
-                                                ),
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                'Bảo mật AES-256 · Keychain',
-                                                style: p.textStyle(
-                                                  size: 11.5,
-                                                  weight: FontWeight.w500,
-                                                  color: p.muted.withValues(
-                                                    alpha: 0.65,
-                                                  ),
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          const SizedBox(height: 12),
-                                        ],
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          bottom: 24,
+                                        ),
+                                        child: _buildBankingControls(p),
                                       ),
                                     ),
                                   ),
@@ -876,8 +847,6 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
 
   Widget _buildBankingControls(KovaPalette p) {
     final faceIdEnabled = widget.viewModel.settings.faceIdEnabled;
-    final showDefaultHint =
-        _statusText == null && widget.viewModel.isUsingDefaultPassword;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1030,15 +999,15 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
           ),
         ),
 
-        if (_statusText != null || showDefaultHint) ...[
+        if (_statusText != null) ...[
           const SizedBox(height: 10),
           Center(
             child: Text(
-              _statusText ?? 'Mật khẩu mặc định: 123456',
+              _statusText!,
               textAlign: TextAlign.center,
               style: p.textStyle(
                 size: 12,
-                weight: _statusText != null ? FontWeight.w600 : FontWeight.w400,
+                weight: FontWeight.w600,
                 color: _statusColor ?? p.muted,
               ),
             ),
