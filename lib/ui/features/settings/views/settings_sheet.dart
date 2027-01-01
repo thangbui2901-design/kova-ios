@@ -9,6 +9,7 @@ import '../../../../domain/models/finance_models.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
 import '../../../core/widgets/brand_badge.dart';
+import '../../../core/widgets/kova_apple_motion.dart';
 import '../../../core/widgets/kova_avatar_circle.dart';
 import '../../add_transaction/views/voice_receipt_sheets.dart';
 
@@ -52,6 +53,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
   _SettingsPage _returnPage = _SettingsPage.main;
   bool _isForwardNav = true;
   bool _confirmWipe = false;
+  double _edgeDragPx = 0.0;
 
   final _scrollCtrl = ScrollController();
 
@@ -265,6 +267,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
     final p = KovaThemeScope.of(context);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final safeBottom = MediaQuery.paddingOf(context).bottom;
+    final isCompact = MediaQuery.sizeOf(context).width < 380;
     final iosBg = widget.viewModel.settings.isOledBlack
         ? const Color(0xFF000000)
         : (p.isDark ? const Color(0xFF08090D) : const Color(0xFFF2F2F7));
@@ -277,69 +280,112 @@ class _SettingsSheetState extends State<SettingsSheet> {
           bottom: false,
           child: Stack(
             children: [
-              // Full-height scrollable Settings canvas with buttery iOS push/pop
-              SingleChildScrollView(
-                controller: _scrollCtrl,
-                physics: const BouncingScrollPhysics(
-                  parent: AlwaysScrollableScrollPhysics(),
-                ),
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                padding: EdgeInsets.fromLTRB(
-                  16,
-                  8,
-                  16,
-                  bottomInset + safeBottom + (isMain ? 92 : 32),
-                ),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  reverseDuration: const Duration(milliseconds: 165),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  layoutBuilder: (currentChild, previousChildren) {
-                    return Stack(
-                      alignment: Alignment.topCenter,
-                      children: [
-                        ...previousChildren,
-                        ?currentChild,
-                      ],
-                    );
-                  },
-                  transitionBuilder: (child, animation) {
-                    final isIncoming = child.key == ValueKey(_page);
-                    final dx = isIncoming
-                        ? (_isForwardNav ? 0.16 : -0.10)
-                        : (_isForwardNav ? -0.08 : 0.14);
-                    return FadeTransition(
-                      opacity: animation,
-                      child: SlideTransition(
-                        position: Tween<Offset>(
-                          begin: Offset(dx, 0),
-                          end: Offset.zero,
-                        ).animate(animation),
-                        child: child,
-                      ),
-                    );
-                  },
-                  child: RepaintBoundary(
-                    key: ValueKey(_page),
-                    child: switch (_page) {
-                      _SettingsPage.main => _buildMainView(p),
-                      _SettingsPage.account => _buildAccountView(p),
-                      _SettingsPage.security => _buildSecurityView(p),
-                      _SettingsPage.appearance => _buildAppearanceView(p),
-                      _SettingsPage.reminder => _buildReminderView(p),
-                      _SettingsPage.autoLock => _buildAutoLockView(p),
-                      _SettingsPage.editProfile => _buildEditProfileView(p),
-                      _SettingsPage.categories => _buildCategoriesView(p),
-                      _SettingsPage.shortcuts => _buildShortcutsView(p),
-                      _SettingsPage.cloudSync => _buildCloudSyncView(p),
-                      _SettingsPage.changePassword =>
-                        _buildChangePasswordView(p),
-                      _SettingsPage.exportBackup => _buildExportBackupView(p),
-                      _SettingsPage.importBackup => _buildImportBackupView(p),
-                    },
+              // Full-height scrollable Settings canvas with authentic iOS Cupertino
+              // parallax push/pop + interactive 1:1 left-edge swipe back!
+              AnimatedContainer(
+                duration: _edgeDragPx > 0
+                    ? Duration.zero
+                    : const Duration(milliseconds: 280),
+                curve: KovaMotion.fluidCurve,
+                transform: Matrix4.translationValues(_edgeDragPx, 0, 0),
+                child: SingleChildScrollView(
+                  controller: _scrollCtrl,
+                  physics: const BouncingScrollPhysics(
+                    parent: AlwaysScrollableScrollPhysics(),
                   ),
+                  keyboardDismissBehavior:
+                      ScrollViewKeyboardDismissBehavior.onDrag,
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    8,
+                    16,
+                    bottomInset + safeBottom + (isMain ? 92 : 32),
+                  ),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 300),
+                    reverseDuration: const Duration(milliseconds: 220),
+                    switchInCurve: KovaMotion.fluidCurve,
+                    switchOutCurve: Curves.easeInCubic,
+                    layoutBuilder: (currentChild, previousChildren) {
+                      return Stack(
+                        alignment: Alignment.topCenter,
+                        children: [...previousChildren, ?currentChild],
+                      );
+                    },
+                    transitionBuilder: (child, animation) {
+                      final isIncoming = child.key == ValueKey(_page);
+                      final dx = isIncoming
+                          ? (_isForwardNav ? 0.34 : -0.18)
+                          : (_isForwardNav ? -0.22 : 0.30);
+                      return FadeTransition(
+                        opacity: CurvedAnimation(
+                          parent: animation,
+                          curve: const Interval(0.0, 0.72),
+                        ),
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: Offset(dx, 0),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      );
+                    },
+                    child: RepaintBoundary(
+                      key: ValueKey(_page),
+                      child: switch (_page) {
+                        _SettingsPage.main => _buildMainView(p),
+                        _SettingsPage.account => _buildAccountView(p),
+                        _SettingsPage.security => _buildSecurityView(p),
+                        _SettingsPage.appearance => _buildAppearanceView(p),
+                        _SettingsPage.reminder => _buildReminderView(p),
+                        _SettingsPage.autoLock => _buildAutoLockView(p),
+                        _SettingsPage.editProfile => _buildEditProfileView(p),
+                        _SettingsPage.categories => _buildCategoriesView(p),
+                        _SettingsPage.shortcuts => _buildShortcutsView(p),
+                        _SettingsPage.cloudSync => _buildCloudSyncView(p),
+                        _SettingsPage.changePassword =>
+                          _buildChangePasswordView(p),
+                        _SettingsPage.exportBackup => _buildExportBackupView(p),
+                        _SettingsPage.importBackup => _buildImportBackupView(p),
+                      },
+                    ),
+                  ),
+                ),
+              ),
+
+              // Native iOS Left-Edge Interactive Swipe-Back Gesture Strip
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: 24,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onHorizontalDragUpdate: (d) {
+                    setState(() {
+                      _edgeDragPx = (_edgeDragPx + d.delta.dx).clamp(
+                        0.0,
+                        280.0,
+                      );
+                    });
+                  },
+                  onHorizontalDragEnd: (d) {
+                    final fastSwipe = (d.primaryVelocity ?? 0) > 460;
+                    if (_edgeDragPx > 82 || fastSwipe) {
+                      setState(() => _edgeDragPx = 0.0);
+                      if (isMain) {
+                        HapticFeedback.selectionClick();
+                        widget.onClose();
+                      } else {
+                        _openSubPage(_returnPage);
+                      }
+                    } else {
+                      setState(() => _edgeDragPx = 0.0);
+                    }
+                  },
+                  onHorizontalDragCancel: () =>
+                      setState(() => _edgeDragPx = 0.0),
                 ),
               ),
 
@@ -373,14 +419,14 @@ class _SettingsSheetState extends State<SettingsSheet> {
                           Expanded(
                             child: AnimatedScale(
                               duration: const Duration(milliseconds: 220),
-                              curve: Curves.easeOutCubic,
-                              scale: _searchFocused ? 1.012 : 1.0,
+                              curve: KovaMotion.springCurve,
+                              scale: _searchFocused ? 1.015 : 1.0,
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(999),
                                 child: BackdropFilter(
                                   filter: ImageFilter.blur(
-                                    sigmaX: 20,
-                                    sigmaY: 20,
+                                    sigmaX: isCompact ? 13 : 20,
+                                    sigmaY: isCompact ? 13 : 20,
                                   ),
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 220),
@@ -3359,8 +3405,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
   }
 }
 
-/// Signature iOS 26/27 elongated Liquid Glass pill toggle switch.
-class _Ios27PillSwitch extends StatelessWidget {
+/// Signature iOS 26/27 Elastic Liquid Glass pill toggle switch:
+/// stretches the white thumb capsule wider (`34 -> 42 -> 34`) mid-flight!
+class _Ios27PillSwitch extends StatefulWidget {
   const _Ios27PillSwitch({
     required this.value,
     required this.onChanged,
@@ -3370,34 +3417,58 @@ class _Ios27PillSwitch extends StatelessWidget {
   final ValueChanged<bool> onChanged;
 
   @override
+  State<_Ios27PillSwitch> createState() => _Ios27PillSwitchState();
+}
+
+class _Ios27PillSwitchState extends State<_Ios27PillSwitch> {
+  bool _stretching = false;
+  bool _down = false;
+
+  void _triggerToggle() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _down = false;
+      _stretching = true;
+    });
+    widget.onChanged(!widget.value);
+    Future<void>.delayed(const Duration(milliseconds: 140), () {
+      if (mounted) setState(() => _stretching = false);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
+    final stretched = _stretching || _down;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onChanged(!value);
-      },
+      onTapDown: (_) => setState(() => _down = true),
+      onTapUp: (_) => _triggerToggle(),
+      onTapCancel: () => setState(() => _down = false),
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 220),
+        duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
         width: 58,
         height: 28,
         padding: const EdgeInsets.all(2),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(999),
-          color: value
+          color: widget.value
               ? const Color(0xFF34C759)
               : (p.isDark
                     ? const Color(0x57787880)
                     : const Color(0x2E787880)),
         ),
         child: AnimatedAlign(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-          child: Container(
-            width: 34,
+          duration: const Duration(milliseconds: 290),
+          curve: KovaMotion.springCurve,
+          alignment: widget.value
+              ? Alignment.centerRight
+              : Alignment.centerLeft,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 150),
+            curve: Curves.easeOutCubic,
+            width: stretched ? 41 : 34,
             height: 24,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(999),

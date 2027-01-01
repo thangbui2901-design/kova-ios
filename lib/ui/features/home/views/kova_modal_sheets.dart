@@ -10,6 +10,7 @@ import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
 import '../../../core/widgets/brand_badge.dart';
+import '../../../core/widgets/kova_apple_motion.dart';
 import '../../../core/widgets/kova_micro_widgets.dart';
 import '../../add_transaction/views/voice_receipt_sheets.dart';
 
@@ -560,11 +561,13 @@ class TransactionContextOverlay extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 22),
           child: Center(
             child: TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0.92, end: 1.0),
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOutQuart,
-              builder: (context, sc, child) =>
-                  Transform.scale(scale: sc, child: child),
+              tween: Tween(begin: 0.88, end: 1.0),
+              duration: const Duration(milliseconds: 300),
+              curve: KovaMotion.springCurve,
+              builder: (context, sc, child) => Opacity(
+                opacity: sc.clamp(0.0, 1.0),
+                child: Transform.scale(scale: sc, child: child),
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -1478,7 +1481,69 @@ class _WalletTransferSheetState extends State<WalletTransferSheet> {
               _closeCircle(p, widget.onClose),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
+          // Luminous Wallet-to-Wallet Particle Transfer Flow Preview
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.cardSub,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    widget.wallets
+                            .where((w) => w.id == _fromWalletId)
+                            .firstOrNull
+                            ?.name ??
+                        'Ví nguồn',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: p.textStyle(size: 11.5, weight: FontWeight.w700),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: WalletTransferParticleFlow(
+                  active: true,
+                  color: p.accent,
+                ),
+              ),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.accentSoft,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    widget.wallets
+                            .where((w) => w.id == _toWalletId)
+                            .firstOrNull
+                            ?.name ??
+                        'Ví nhận',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: p.textStyle(
+                      size: 11.5,
+                      weight: FontWeight.w700,
+                      color: p.accent,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           Text('Từ ví nguồn', style: p.textStyle(size: 12, color: p.muted)),
           const SizedBox(height: 8),
           Wrap(

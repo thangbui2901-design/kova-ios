@@ -202,58 +202,58 @@ class KovaPalette {
   List<BoxShadow> get elev1 => isDark
       ? const [
           BoxShadow(
-            color: Color(0xA6000000),
-            blurRadius: 30,
-            spreadRadius: -8,
-            offset: Offset(0, 14),
+            color: Color(0x8C000000),
+            blurRadius: 20,
+            spreadRadius: -6,
+            offset: Offset(0, 10),
           ),
         ]
       : const [
           BoxShadow(
-            color: Color(0x170F172A),
-            blurRadius: 28,
-            spreadRadius: -8,
-            offset: Offset(0, 12),
+            color: Color(0x140F172A),
+            blurRadius: 18,
+            spreadRadius: -6,
+            offset: Offset(0, 8),
           ),
           BoxShadow(
-            color: Color(0x0C0F172A),
-            blurRadius: 10,
-            spreadRadius: -3,
-            offset: Offset(0, 3),
+            color: Color(0x0A0F172A),
+            blurRadius: 6,
+            spreadRadius: -2,
+            offset: Offset(0, 2),
           ),
         ];
 
   List<BoxShadow> get elev2 => isDark
       ? const [
           BoxShadow(
-            color: Color(0xD1000000),
-            blurRadius: 46,
-            spreadRadius: -10,
-            offset: Offset(0, 22),
+            color: Color(0xB8000000),
+            blurRadius: 28,
+            spreadRadius: -8,
+            offset: Offset(0, 14),
           ),
         ]
       : const [
           BoxShadow(
-            color: Color(0x240F172A),
-            blurRadius: 44,
-            spreadRadius: -12,
-            offset: Offset(0, 20),
+            color: Color(0x1E0F172A),
+            blurRadius: 26,
+            spreadRadius: -8,
+            offset: Offset(0, 12),
           ),
           BoxShadow(
-            color: Color(0x0F0F172A),
-            blurRadius: 14,
-            spreadRadius: -4,
-            offset: Offset(0, 6),
+            color: Color(0x0D0F172A),
+            blurRadius: 8,
+            spreadRadius: -2,
+            offset: Offset(0, 4),
           ),
         ];
 
   List<BoxShadow> get elevBtn => isDark
       ? const [
           BoxShadow(
-            color: Color(0x99000000),
-            blurRadius: 22,
-            spreadRadius: -6,
-            offset: Offset(0, 10),
+            color: Color(0x85000000),
+            blurRadius: 14,
+            spreadRadius: -4,
+            offset: Offset(0, 6),
           ),
         ]
       : const [

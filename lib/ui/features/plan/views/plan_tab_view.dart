@@ -8,6 +8,7 @@ import '../../../../domain/models/finance_models.dart';
 import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
+import '../../../core/widgets/kova_apple_motion.dart';
 import '../../../core/widgets/kova_micro_widgets.dart';
 
 class PlanTabView extends StatelessWidget {
@@ -171,7 +172,7 @@ class PlanTabView extends StatelessWidget {
                           alignment: Alignment.centerLeft,
                           child: PrivacyBlurMorph(
                             isPrivate: vm.isPrivate,
-                            child: RollingVndText(
+                            child: AppleOdometerVndText(
                               amount: budget > 0 ? remain : 0,
                               style: p.textStyle(
                                 size: 30,
@@ -399,22 +400,33 @@ class PlanTabView extends StatelessWidget {
             final pct = (g.progress * 100).round();
             final color = Color(g.colorValue);
             final deadlineDays = g.deadline?.difference(DateTime.now()).inDays;
-            return GestureDetector(
-              onTap: () {
-                HapticFeedback.lightImpact();
-                onTapGoal(g);
-              },
+            return KovaSpringTap(
+              onTap: () => onTapGoal(g),
+              pressedScale: 0.96,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(24),
                 child: Stack(
+                  fit: StackFit.expand,
                   children: [
                     KovaSurfaceCard(
                       radius: 24,
-                      padding: const EdgeInsets.all(15),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      padding: EdgeInsets.zero,
+                      child: Stack(
+                        fit: StackFit.expand,
                         children: [
+                          // Living dual-sine liquid fill wave (sleeps automatically off-tab!)
+                          Positioned.fill(
+                            child: LiquidWavePotFill(
+                              progress: g.progress,
+                              color: color,
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.all(15),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -500,6 +512,9 @@ class PlanTabView extends StatelessWidget {
                                 ),
                               ),
                             ],
+                          ),
+                        ],
+                      ),
                           ),
                         ],
                       ),

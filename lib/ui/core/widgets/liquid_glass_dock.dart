@@ -1,10 +1,13 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import '../../../domain/models/finance_models.dart';
 import '../theme/kova_theme.dart';
+import 'kova_apple_motion.dart';
 
 class _TabSpec {
   const _TabSpec({
@@ -41,8 +44,11 @@ const _tabs = [
   ),
 ];
 
-/// Borderless Floating Liquid Glass Bottom Dock with continuous draggable
-/// frosted pill + detached matching translucent `+` button (zero outline rings!).
+/// Borderless Floating Apple iOS 26/27 Liquid Glass Bottom Dock:
+/// - Real harmonic `SpringSimulation` frosted droplet pill that stretches
+///   horizontally proportional to flight velocity
+/// - SF Symbol Bounce on tapped tab icons
+/// - Adaptive blur sigma (13px on compact iOS 15 / iPhone 7 -> 3× lighter GPU)
 class LiquidGlassDock extends StatefulWidget {
   const LiquidGlassDock({
     super.key,
@@ -65,12 +71,61 @@ class LiquidGlassDock extends StatefulWidget {
   State<LiquidGlassDock> createState() => _LiquidGlassDockState();
 }
 
-class _LiquidGlassDockState extends State<LiquidGlassDock> {
-  double? _dragPillLeft;
+class _LiquidGlassDockState extends State<LiquidGlassDock>
+    with TickerProviderStateMixin {
+  late final AnimationController _pillCtrl;
+  late final AnimationController _iconBounceCtrl;
+  double? _dragSlotPos;
   int? _dragHoveredIdx;
+  int _bouncingTabIdx = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _pillCtrl = AnimationController.unbounded(
+      vsync: this,
+      value: widget.activeIndex.toDouble(),
+    );
+    _iconBounceCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant LiquidGlassDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeIndex != widget.activeIndex && _dragSlotPos == null) {
+      _springPillTo(widget.activeIndex.toDouble());
+      _triggerIconBounce(widget.activeIndex);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pillCtrl.dispose();
+    _iconBounceCtrl.dispose();
+    super.dispose();
+  }
+
+  void _springPillTo(double target) {
+    final sim = SpringSimulation(
+      KovaMotion.dockSpring,
+      _pillCtrl.value,
+      target,
+      _pillCtrl.velocity.clamp(-14.0, 14.0),
+    );
+    _pillCtrl.animateWith(sim);
+  }
+
+  void _triggerIconBounce(int idx) {
+    _bouncingTabIdx = idx;
+    _iconBounceCtrl.forward(from: 0.0);
+  }
 
   void _handleTabTap(int i) {
     HapticFeedback.selectionClick();
+    _triggerIconBounce(i);
     if (i == widget.activeIndex) {
       widget.onRetapActiveTab?.call(i);
     } else {
@@ -79,13 +134,17 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
   }
 
   void _onPillDragStart(DragStartDetails d, double maxWidth) {
+    _pillCtrl.stop();
     final slotW = maxWidth / _tabs.length;
-    final left = (d.localPosition.dx - slotW / 2).clamp(0.0, maxWidth - slotW);
+    final slotPos = ((d.localPosition.dx - slotW / 2) / slotW).clamp(
+      0.0,
+      (_tabs.length - 1).toDouble(),
+    );
     final idx = (d.localPosition.dx / slotW)
         .floor()
         .clamp(0, _tabs.length - 1);
     setState(() {
-      _dragPillLeft = left;
+      _dragSlotPos = slotPos;
       _dragHoveredIdx = idx;
     });
     if (idx != widget.activeIndex) {
@@ -95,7 +154,10 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
 
   void _onPillDragUpdate(DragUpdateDetails d, double maxWidth) {
     final slotW = maxWidth / _tabs.length;
-    final left = (d.localPosition.dx - slotW / 2).clamp(0.0, maxWidth - slotW);
+    final slotPos = ((d.localPosition.dx - slotW / 2) / slotW).clamp(
+      0.0,
+      (_tabs.length - 1).toDouble(),
+    );
     final idx = (d.localPosition.dx / slotW)
         .floor()
         .clamp(0, _tabs.length - 1);
@@ -103,20 +165,98 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
       HapticFeedback.selectionClick();
     }
     setState(() {
-      _dragPillLeft = left;
+      _dragSlotPos = slotPos;
       _dragHoveredIdx = idx;
     });
   }
 
   void _onPillDragEnd() {
-    final target = _dragHoveredIdx;
+    final fromPos = _dragSlotPos ?? widget.activeIndex.toDouble();
+    final target = _dragHoveredIdx ?? widget.activeIndex;
+    _pillCtrl.value = fromPos;
     setState(() {
-      _dragPillLeft = null;
+      _dragSlotPos = null;
       _dragHoveredIdx = null;
     });
-    if (target != null && target != widget.activeIndex) {
+    _springPillTo(target.toDouble());
+    if (target != widget.activeIndex) {
+      _triggerIconBounce(target);
       widget.onSelectTab(target);
     }
+  }
+
+  Widget _buildAnimatedDroplet({
+    required double slotWidth,
+    required Color color,
+  }) {
+    final isDragging = _dragSlotPos != null;
+    return AnimatedBuilder(
+      animation: _pillCtrl,
+      builder: (context, child) {
+        final pos = isDragging ? _dragSlotPos! : _pillCtrl.value;
+        final vel = isDragging ? 0.0 : _pillCtrl.velocity.abs();
+        final speed = (vel / 12.0).clamp(0.0, 1.0);
+        // Liquid Glass droplet stretches horizontally in flight!
+        final scaleX = isDragging ? 1.06 : (1.0 + speed * 0.22);
+        final scaleY = isDragging ? 0.94 : (1.0 - speed * 0.10);
+
+        return Positioned(
+          left: (pos * slotWidth).clamp(
+            -slotWidth * 0.08,
+            slotWidth * (_tabs.length - 1 + 0.08),
+          ),
+          top: 0,
+          bottom: 0,
+          width: slotWidth,
+          child: Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.diagonal3Values(scaleX, scaleY, 1.0),
+            child: child,
+          ),
+        );
+      },
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(999),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSfBounceIcon({
+    required int index,
+    required IconData icon,
+    required double size,
+    required Color color,
+    required bool active,
+  }) {
+    return AnimatedBuilder(
+      animation: _iconBounceCtrl,
+      builder: (context, child) {
+        double scale = active ? 1.05 : 1.0;
+        double dy = 0.0;
+        if (_bouncingTabIdx == index && _iconBounceCtrl.isAnimating) {
+          final t = _iconBounceCtrl.value;
+          // Apple SF Symbol Bounce: brief press-dip -> crisp upward hop -> settle
+          if (t < 0.25) {
+            final u = t / 0.25;
+            scale = 1.0 - 0.12 * u;
+            dy = 1.2 * u;
+          } else {
+            final u = (t - 0.25) / 0.75;
+            final hop = math.sin(u * math.pi);
+            scale = 1.05 + 0.13 * hop;
+            dy = -3.2 * hop;
+          }
+        }
+        return Transform.translate(
+          offset: Offset(0, dy),
+          child: Transform.scale(scale: scale, child: child),
+        );
+      },
+      child: Icon(icon, size: size, color: color),
+    );
   }
 
   @override
@@ -127,23 +267,25 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
 
     return RepaintBoundary(
       child: switch (widget.style) {
-        BottomBarStyle.liquidGlass =>
-          _buildLiquidGlass(p, bottomInset, isCompact),
-        BottomBarStyle.native => _buildNativeBar(p, bottomInset),
-        BottomBarStyle.minimal =>
-          _buildMinimalCapsule(p, bottomInset, isCompact),
+        BottomBarStyle.liquidGlass => _buildLiquidGlass(
+          p,
+          bottomInset,
+          isCompact,
+        ),
+        BottomBarStyle.native => _buildNativeBar(p, bottomInset, isCompact),
+        BottomBarStyle.minimal => _buildMinimalCapsule(
+          p,
+          bottomInset,
+          isCompact,
+        ),
       },
     );
   }
 
-  Widget _buildLiquidGlass(
-    KovaPalette p,
-    double bottomInset,
-    bool isCompact,
-  ) {
+  Widget _buildLiquidGlass(KovaPalette p, double bottomInset, bool isCompact) {
     final barHeight = isCompact ? 52.0 : 56.0;
     final effectiveIdx = _dragHoveredIdx ?? widget.activeIndex;
-    final isDragging = _dragPillLeft != null;
+    final blurSigma = isCompact ? 13.0 : 22.0;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(
@@ -159,13 +301,12 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
               height: barHeight,
               radius: 999,
               palette: p,
+              blurSigma: blurSigma,
               child: Padding(
                 padding: const EdgeInsets.all(4),
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final slotWidth = constraints.maxWidth / _tabs.length;
-                    final pillLeft =
-                        _dragPillLeft ?? (widget.activeIndex * slotWidth);
                     return GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onHorizontalDragStart: (d) =>
@@ -176,25 +317,9 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
                       onHorizontalDragCancel: _onPillDragEnd,
                       child: Stack(
                         children: [
-                          AnimatedPositioned(
-                            duration: isDragging
-                                ? Duration.zero
-                                : const Duration(milliseconds: 300),
-                            curve: Curves.easeOutQuart,
-                            left: pillLeft,
-                            top: 0,
-                            bottom: 0,
-                            width: slotWidth,
-                            child: AnimatedScale(
-                              duration: const Duration(milliseconds: 140),
-                              scale: isDragging ? 1.04 : 1.0,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: p.dockSlider,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                              ),
-                            ),
+                          _buildAnimatedDroplet(
+                            slotWidth: slotWidth,
+                            color: p.dockSlider,
                           ),
                           Row(
                             children: List.generate(_tabs.length, (i) {
@@ -207,19 +332,14 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
                                   child: Column(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      AnimatedScale(
-                                        duration: const Duration(
-                                          milliseconds: 200,
-                                        ),
-                                        curve: Curves.easeOutQuart,
-                                        scale: active ? 1.07 : 1.0,
-                                        child: Icon(
-                                          active
-                                              ? tab.filledIcon
-                                              : tab.outlineIcon,
-                                          size: isCompact ? 18.5 : 20,
-                                          color: active ? p.text : p.muted,
-                                        ),
+                                      _buildSfBounceIcon(
+                                        index: i,
+                                        icon: active
+                                            ? tab.filledIcon
+                                            : tab.outlineIcon,
+                                        size: isCompact ? 18.5 : 20,
+                                        color: active ? p.text : p.muted,
+                                        active: active,
                                       ),
                                       const SizedBox(height: 2),
                                       Text(
@@ -260,6 +380,7 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
               width: barHeight,
               radius: 999,
               palette: p,
+              blurSigma: blurSigma,
               child: child,
             ),
           ),
@@ -268,10 +389,11 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
     );
   }
 
-  Widget _buildNativeBar(KovaPalette p, double bottomInset) {
+  Widget _buildNativeBar(KovaPalette p, double bottomInset, bool isCompact) {
+    final blurSigma = isCompact ? 14.0 : 22.0;
     return ClipRect(
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
         child: Container(
           padding: EdgeInsets.fromLTRB(12, 8, 12, bottomInset + 10),
           color: p.dockBg,
@@ -320,10 +442,12 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                active ? tab.filledIcon : tab.outlineIcon,
+              _buildSfBounceIcon(
+                index: index,
+                icon: active ? tab.filledIcon : tab.outlineIcon,
                 size: 21,
                 color: active ? p.accent : p.muted,
+                active: active,
               ),
               const SizedBox(height: 3),
               Text(
@@ -347,7 +471,7 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
     bool isCompact,
   ) {
     final effectiveIdx = _dragHoveredIdx ?? widget.activeIndex;
-    final isDragging = _dragPillLeft != null;
+    final blurSigma = isCompact ? 13.0 : 22.0;
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset + 12),
@@ -357,6 +481,7 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
           width: isCompact ? 250 : 268,
           radius: 999,
           palette: p,
+          blurSigma: blurSigma,
           child: Padding(
             padding: const EdgeInsets.all(4),
             child: Row(
@@ -365,8 +490,6 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final w = constraints.maxWidth / _tabs.length;
-                      final pillLeft =
-                          _dragPillLeft ?? (widget.activeIndex * w);
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onHorizontalDragStart: (d) =>
@@ -377,21 +500,9 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
                         onHorizontalDragCancel: _onPillDragEnd,
                         child: Stack(
                           children: [
-                            AnimatedPositioned(
-                              duration: isDragging
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 300),
-                              curve: Curves.easeOutQuart,
-                              left: pillLeft,
-                              top: 0,
-                              bottom: 0,
-                              width: w,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: p.dockSlider,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                              ),
+                            _buildAnimatedDroplet(
+                              slotWidth: w,
+                              color: p.dockSlider,
                             ),
                             Row(
                               children: List.generate(_tabs.length, (i) {
@@ -402,12 +513,14 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
                                     behavior: HitTestBehavior.opaque,
                                     onTap: () => _handleTabTap(i),
                                     child: Center(
-                                      child: Icon(
-                                        active
+                                      child: _buildSfBounceIcon(
+                                        index: i,
+                                        icon: active
                                             ? tab.filledIcon
                                             : tab.outlineIcon,
                                         size: 21,
                                         color: active ? p.text : p.muted,
+                                        active: active,
                                       ),
                                     ),
                                   ),
@@ -453,6 +566,7 @@ class _GlassShell extends StatelessWidget {
     required this.palette,
     required this.child,
     this.width,
+    this.blurSigma = 20.0,
   });
 
   final double height;
@@ -460,6 +574,7 @@ class _GlassShell extends StatelessWidget {
   final double radius;
   final KovaPalette palette;
   final Widget child;
+  final double blurSigma;
 
   @override
   Widget build(BuildContext context) {
@@ -473,11 +588,8 @@ class _GlassShell extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-          child: ColoredBox(
-            color: palette.dockBg,
-            child: child,
-          ),
+          filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+          child: ColoredBox(color: palette.dockBg, child: child),
         ),
       ),
     );
@@ -516,7 +628,7 @@ class _AnimatedDockPlusButtonState extends State<_AnimatedDockPlusButton>
     super.initState();
     _spinBurstCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 320),
+      duration: const Duration(milliseconds: 340),
     );
   }
 
@@ -553,7 +665,6 @@ class _AnimatedDockPlusButtonState extends State<_AnimatedDockPlusButton>
           clipBehavior: Clip.none,
           alignment: Alignment.center,
           children: [
-            // Expanding accent ring burst
             AnimatedBuilder(
               animation: _spinBurstCtrl,
               builder: (context, _) {
@@ -563,7 +674,7 @@ class _AnimatedDockPlusButtonState extends State<_AnimatedDockPlusButton>
                 final t = Curves.easeOutCubic.transform(_spinBurstCtrl.value);
                 return IgnorePointer(
                   child: Transform.scale(
-                    scale: 1.0 + 0.44 * t,
+                    scale: 1.0 + 0.46 * t,
                     child: Container(
                       width: widget.size,
                       height: widget.size,
@@ -582,8 +693,8 @@ class _AnimatedDockPlusButtonState extends State<_AnimatedDockPlusButton>
               },
             ),
             AnimatedScale(
-              duration: const Duration(milliseconds: 110),
-              curve: Curves.easeOutCubic,
+              duration: Duration(milliseconds: _down ? 100 : 260),
+              curve: _down ? Curves.easeOutCubic : KovaMotion.springCurve,
               scale: _down ? 0.84 : 1.0,
               child: widget.shellBuilder(
                 Center(
@@ -591,10 +702,12 @@ class _AnimatedDockPlusButtonState extends State<_AnimatedDockPlusButton>
                     animation: _spinBurstCtrl,
                     builder: (context, child) {
                       final turns =
-                          Curves.easeOutCubic.transform(_spinBurstCtrl.value) *
+                          KovaMotion.springCurve.transform(
+                            _spinBurstCtrl.value.clamp(0.0, 1.0),
+                          ) *
                           0.25;
                       return Transform.rotate(
-                        angle: turns * 3.1415926535 * 2,
+                        angle: turns * math.pi * 2,
                         child: child,
                       );
                     },

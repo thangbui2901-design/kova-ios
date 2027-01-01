@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/utils/vn_format.dart';
 import '../theme/kova_theme.dart';
+import 'kova_apple_motion.dart';
 
 /// Pure borderless elevated card following Kova's two-tier surface elevation spec.
 class KovaSurfaceCard extends StatelessWidget {
@@ -26,19 +27,21 @@ class KovaSurfaceCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: color ?? p.card,
-        borderRadius: BorderRadius.circular(radius),
-        boxShadow: hero ? p.elev2 : p.elev1,
+    return RepaintBoundary(
+      child: Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          color: color ?? p.card,
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: hero ? p.elev2 : p.elev1,
+        ),
+        child: child,
       ),
-      child: child,
     );
   }
 }
 
-/// GPU-friendly privacy mist morph — zero shader overhead when visible!
+/// GPU-cached crystalline privacy mist morph with Apple Cash spring breathe.
 class PrivacyBlurMorph extends StatelessWidget {
   const PrivacyBlurMorph({
     super.key,
@@ -51,27 +54,30 @@ class PrivacyBlurMorph extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(end: isPrivate ? 1.0 : 0.0),
-      duration: const Duration(milliseconds: 240),
-      curve: Curves.easeOutQuart,
-      builder: (context, value, inner) {
-        if (value <= 0.01) return inner!;
-        final sigma = value * 9.0;
-        final scale = 1.0 - (value * 0.03);
-        final opacity = 1.0 - (value * 0.34);
-        return Transform.scale(
-          scale: scale,
-          child: Opacity(
-            opacity: opacity,
-            child: ImageFiltered(
-              imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
-              child: inner,
+    return RepaintBoundary(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: isPrivate ? 1.0 : 0.0),
+        duration: const Duration(milliseconds: 280),
+        curve: KovaMotion.springCurve,
+        builder: (context, value, inner) {
+          final clamped = value.clamp(0.0, 1.0);
+          if (clamped <= 0.01) return inner!;
+          final sigma = clamped * 8.0;
+          final scale = 1.0 - (clamped * 0.045);
+          final opacity = 1.0 - (clamped * 0.34);
+          return Transform.scale(
+            scale: scale,
+            child: Opacity(
+              opacity: opacity,
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+                child: inner,
+              ),
             ),
-          ),
-        );
-      },
-      child: child,
+          );
+        },
+        child: child,
+      ),
     );
   }
 }
@@ -463,59 +469,67 @@ class KovaDynamicToast extends StatelessWidget {
     return IgnorePointer(
       ignoring: !visible,
       child: AnimatedSlide(
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOutQuart,
-        offset: visible ? Offset.zero : const Offset(0, -0.6),
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 200),
-          opacity: visible ? 1 : 0,
-          child: Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-              decoration: BoxDecoration(
-                color: p.brand,
-                borderRadius: BorderRadius.circular(999),
-                boxShadow: p.elev2,
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      message ?? '',
-                      style: p.textStyle(
-                        size: 12.5,
-                        weight: FontWeight.w600,
-                        color: p.brandFg,
+        duration: const Duration(milliseconds: 340),
+        curve: visible ? KovaMotion.springCurve : Curves.easeInCubic,
+        offset: visible ? Offset.zero : const Offset(0, -0.75),
+        child: AnimatedScale(
+          duration: const Duration(milliseconds: 320),
+          curve: visible ? KovaMotion.springCurve : Curves.easeInCubic,
+          scale: visible ? 1.0 : 0.88,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 200),
+            opacity: visible ? 1 : 0,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 9,
+                ),
+                decoration: BoxDecoration(
+                  color: p.brand,
+                  borderRadius: BorderRadius.circular(999),
+                  boxShadow: p.elev2,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        message ?? '',
+                        style: p.textStyle(
+                          size: 12.5,
+                          weight: FontWeight.w600,
+                          color: p.brandFg,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  if (hasUndo) ...[
-                    const SizedBox(width: 10),
-                    GestureDetector(
-                      onTap: onUndo,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.accent,
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          'Hoàn tác',
-                          style: p.textStyle(
-                            size: 11.5,
-                            weight: FontWeight.w700,
-                            color: Colors.white,
+                    if (hasUndo) ...[
+                      const SizedBox(width: 10),
+                      GestureDetector(
+                        onTap: onUndo,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: p.accent,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'Hoàn tác',
+                            style: p.textStyle(
+                              size: 11.5,
+                              weight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),

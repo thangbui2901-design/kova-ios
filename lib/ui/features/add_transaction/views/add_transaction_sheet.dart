@@ -9,6 +9,7 @@ import '../../../../domain/use_cases/vietnamese_quick_parser.dart';
 import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
+import '../../../core/widgets/kova_apple_motion.dart';
 import 'voice_receipt_sheets.dart';
 
 enum _AddPickerTray { none, category, wallet, date }
@@ -385,7 +386,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet>
       switchToHome: !keepOpen,
     );
 
-    await Future<void>.delayed(const Duration(milliseconds: 240));
+    await Future<void>.delayed(const Duration(milliseconds: 420));
     if (!mounted) return;
     if (keepOpen) {
       setState(() {
@@ -1280,62 +1281,23 @@ class _AddTransactionSheetState extends State<AddTransactionSheet>
                     ),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: GestureDetector(
-                        onTap: () => _save(keepOpen: false),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          height: isCompact ? 44 : 48,
-                          decoration: BoxDecoration(
-                            color: _savedMorph
-                                ? p.pos
-                                : p.brand.withValues(
-                                    alpha: amount > 0 ? 1.0 : 0.45,
-                                  ),
-                            borderRadius: BorderRadius.circular(999),
-                            boxShadow: p.elevBtn,
-                          ),
-                          child: Center(
-                            child: _savedMorph
-                                ? const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        CupertinoIcons.checkmark_alt,
-                                        color: Colors.white,
-                                        size: 19,
-                                      ),
-                                      SizedBox(width: 6),
-                                      Text(
-                                        'Đã lưu',
-                                        style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 14,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ],
-                                  )
-                                : FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                      ),
-                                      child: Text(
-                                        amount > 0
-                                            ? 'Lưu · ${VnFormat.shortVnd(amount)} ₫'
-                                            : 'Lưu giao dịch',
-                                        style: p.textStyle(
-                                          size: 14,
-                                          weight: FontWeight.w600,
-                                          color: p.brandFg,
-                                          tabular: true,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                          ),
+                      child: ApplePayMorphSaveButton(
+                        saved: _savedMorph,
+                        enabled: amount > 0,
+                        label: amount > 0
+                            ? 'Lưu · ${VnFormat.shortVnd(amount)} ₫'
+                            : 'Lưu giao dịch',
+                        idleColor: p.brand,
+                        idleFgColor: p.brandFg,
+                        successColor: p.pos,
+                        height: isCompact ? 44 : 48,
+                        boxShadow: p.elevBtn,
+                        textStyle: p.textStyle(
+                          size: 14,
+                          weight: FontWeight.w600,
+                          tabular: true,
                         ),
+                        onTap: () => _save(keepOpen: false),
                       ),
                     ),
                   ],

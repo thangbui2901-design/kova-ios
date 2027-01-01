@@ -317,7 +317,10 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
                         opacity: dockT,
                         child: ClipRect(
                           child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+                            filter: ImageFilter.blur(
+                              sigmaX: isCompact ? 14 : 22,
+                              sigmaY: isCompact ? 14 : 22,
+                            ),
                             child: ColoredBox(color: p.splashGlassBg),
                           ),
                         ),
@@ -1135,28 +1138,33 @@ class _AuroraStardustPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final drift = math.sin(t * math.pi * 2);
 
+    // Hardware-cheap RadialGradient aurora orbs (replaces heavy MaskFilter.blur(54)!)
     final c1 = Offset(size.width * 0.16 + drift * 28, size.height * 0.24);
+    final col1 = isDark ? const Color(0xFF68C48A) : const Color(0xFFF8B844);
     canvas.drawCircle(
       c1,
-      155,
+      215,
       Paint()
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 54)
-        ..color = (isDark
-                ? const Color(0xFF68C48A)
-                : const Color(0xFFF8B844))
-            .withValues(alpha: 0.26),
+        ..shader = RadialGradient(
+          colors: [
+            col1.withValues(alpha: 0.28),
+            col1.withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromCircle(center: c1, radius: 215)),
     );
 
     final c2 = Offset(size.width * 0.86 - drift * 26, size.height * 0.72);
+    final col2 = isDark ? const Color(0xFFF8B844) : const Color(0xFF155C3B);
     canvas.drawCircle(
       c2,
-      150,
+      210,
       Paint()
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 54)
-        ..color = (isDark
-                ? const Color(0xFFF8B844)
-                : const Color(0xFF155C3B))
-            .withValues(alpha: 0.2),
+        ..shader = RadialGradient(
+          colors: [
+            col2.withValues(alpha: 0.22),
+            col2.withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromCircle(center: c2, radius: 210)),
     );
 
     for (final p in particles) {

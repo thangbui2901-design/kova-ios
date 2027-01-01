@@ -10,6 +10,7 @@ import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
 import '../../../core/widgets/brand_badge.dart';
+import '../../../core/widgets/kova_apple_motion.dart';
 import '../../../core/widgets/kova_micro_widgets.dart';
 
 class WalletsTabView extends StatefulWidget {
@@ -25,6 +26,7 @@ class WalletsTabView extends StatefulWidget {
     required this.onOpenAddRecurringSheet,
     required this.onOpenTransactionDetail,
     this.onOpenReconcileWalletSheet,
+    this.isActiveTab = true,
   });
 
   final KovaViewModel viewModel;
@@ -37,38 +39,66 @@ class WalletsTabView extends StatefulWidget {
   final VoidCallback onOpenAddRecurringSheet;
   final ValueChanged<FinanceTransaction> onOpenTransactionDetail;
   final ValueChanged<WalletAccount>? onOpenReconcileWalletSheet;
+  final bool isActiveTab;
 
   @override
   State<WalletsTabView> createState() => _WalletsTabViewState();
 }
 
 class _WalletsTabViewState extends State<WalletsTabView> {
-  Offset? _frontCardPointer;
+  // Isolated ValueNotifier so 3D tilt sheen NEVER triggers ListView setState()!
+  final ValueNotifier<Offset?> _tiltNotifier = ValueNotifier<Offset?>(null);
   StreamSubscription<DeviceTiltReading>? _tiltSub;
+  bool _tiltRunning = false;
+  bool _fanExpanded = false;
 
   @override
   void initState() {
     super.initState();
-    if (widget.viewModel.nativeService.isNativeIos) {
+    _syncTiltSubscription();
+  }
+
+  @override
+  void didUpdateWidget(covariant WalletsTabView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActiveTab != widget.isActiveTab) {
+      _syncTiltSubscription();
+    }
+  }
+
+  void _syncTiltSubscription() {
+    if (!widget.viewModel.nativeService.isNativeIos) return;
+    if (widget.isActiveTab && !_tiltRunning) {
+      _tiltRunning = true;
       unawaited(widget.viewModel.nativeService.startTiltUpdates());
       _tiltSub = widget.viewModel.nativeService.tiltStream.listen((reading) {
-        if (!mounted) return;
-        setState(() {
-          _frontCardPointer = Offset(
-            (0.5 + reading.dx * 0.42).clamp(0.05, 0.95),
-            (0.5 + reading.dy * 0.42).clamp(0.05, 0.95),
-          );
-        });
+        if (!mounted || !widget.isActiveTab) return;
+        final next = Offset(
+          (0.5 + reading.dx * 0.42).clamp(0.05, 0.95),
+          (0.5 + reading.dy * 0.42).clamp(0.05, 0.95),
+        );
+        final prev = _tiltNotifier.value;
+        // Deadzone filter prevents micro hand tremors from triggering repaints
+        if (prev == null || (next - prev).distance > 0.018) {
+          _tiltNotifier.value = next;
+        }
       });
+    } else if (!widget.isActiveTab && _tiltRunning) {
+      _tiltRunning = false;
+      _tiltSub?.cancel();
+      _tiltSub = null;
+      _tiltNotifier.value = null;
+      unawaited(widget.viewModel.nativeService.stopTiltUpdates());
     }
   }
 
   @override
   void dispose() {
     _tiltSub?.cancel();
-    if (widget.viewModel.nativeService.isNativeIos) {
+    if (_tiltRunning && widget.viewModel.nativeService.isNativeIos) {
       unawaited(widget.viewModel.nativeService.stopTiltUpdates());
     }
+    _tiltNotifier.dispose();
     super.dispose();
   }
 
@@ -119,6 +149,34 @@ class _WalletsTabViewState extends State<WalletsTabView> {
               ),
             ),
             const SizedBox(width: 8),
+            if (deck.length >= 2) ...[
+              GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _fanExpanded = !_fanExpanded);
+                },
+                child: Container(
+                  height: 38,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: _fanExpanded ? p.accentSoft : p.card,
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: p.elevBtn,
+                  ),
+                  child: Center(
+                    child: Text(
+                      _fanExpanded ? 'Thu gọn' : 'Xòe thẻ',
+                      style: p.textStyle(
+                        size: 12,
+                        weight: FontWeight.w600,
+                        color: _fanExpanded ? p.accent : p.text,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
             if (deck.isNotEmpty) ...[
               KovaCircleButton(
                 icon: CupertinoIcons.ellipsis,
@@ -583,9 +641,12 @@ class _WalletsTabViewState extends State<WalletsTabView> {
 
     return Column(
       children: [
-        // Unclipped Apple Wallet Stacked Card Deck
-        SizedBox(
-          height: (deck.length - 1) * 52.0 + 202.0,
+        // Unclipped Apple Wallet 3D Stacked / Fanned Card Deck
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 420),
+          curve: KovaMotion.springCurve,
+          height:
+              (deck.length - 1) * (_fanExpanded ? 84.0 : 52.0) + 202.0,
           child: Stack(
             clipBehavior: Clip.none,
             children: [
@@ -963,122 +1024,138 @@ class _WalletsTabViewState extends State<WalletsTabView> {
     required bool showShimmer,
     required bool isPrivate,
   }) {
-    final topY = layer * 52.0;
+    final topY = layer * (_fanExpanded ? 84.0 : 52.0);
     final scale = totalLayers <= 1
         ? 1.0
-        : (0.93 + (layer / (totalLayers - 1)) * 0.07);
-    final rotX = isFront && _frontCardPointer != null
-        ? (0.5 - _frontCardPointer!.dy) * 0.16
-        : 0.0;
-    final rotY = isFront && _frontCardPointer != null
-        ? (_frontCardPointer!.dx - 0.5) * 0.2
-        : 0.0;
+        : (_fanExpanded
+              ? (0.96 + (layer / (totalLayers - 1)) * 0.04)
+              : (0.93 + (layer / (totalLayers - 1)) * 0.07));
 
     return AnimatedPositioned(
       key: ValueKey(wallet.id),
-      duration: const Duration(milliseconds: 380),
-      curve: Curves.easeOutQuart,
+      duration: const Duration(milliseconds: 460),
+      curve: KovaMotion.springCurve,
       top: topY,
       left: 0,
       right: 0,
       height: 198,
-      child: LayoutBuilder(
-        builder: (context, box) {
-          return MouseRegion(
-            onHover: isFront
-                ? (e) {
-                    setState(() {
-                      _frontCardPointer = Offset(
+      child: RepaintBoundary(
+        child: LayoutBuilder(
+          builder: (context, box) {
+            return MouseRegion(
+              onHover: isFront
+                  ? (e) {
+                      _tiltNotifier.value = Offset(
                         (e.localPosition.dx / box.maxWidth).clamp(0.0, 1.0),
                         (e.localPosition.dy / 198).clamp(0.0, 1.0),
                       );
-                    });
+                    }
+                  : null,
+              onExit: isFront ? (_) => _tiltNotifier.value = null : null,
+              child: GestureDetector(
+                onTap: () {
+                  if (!isFront || _fanExpanded) {
+                    HapticFeedback.mediumImpact();
+                    _tiltNotifier.value = null;
+                    if (_fanExpanded) setState(() => _fanExpanded = false);
+                    widget.viewModel.selectWalletStackIndex(deckIndex);
                   }
-                : null,
-            onExit: isFront
-                ? (_) => setState(() => _frontCardPointer = null)
-                : null,
-            child: GestureDetector(
-              onTap: () {
-                if (!isFront) {
+                },
+                onLongPress: () {
                   HapticFeedback.mediumImpact();
-                  setState(() => _frontCardPointer = null);
-                  widget.viewModel.selectWalletStackIndex(deckIndex);
-                }
-              },
-              onLongPress: () {
-                HapticFeedback.mediumImpact();
-                widget.onOpenEditWalletSheet(wallet);
-              },
-              child: AnimatedContainer(
-                duration: Duration(
-                  milliseconds: _frontCardPointer != null && isFront ? 70 : 380,
-                ),
-                curve: Curves.easeOutQuart,
-                transformAlignment: Alignment.center,
-                transform: Matrix4.identity()
-                  ..setEntry(3, 2, 0.0011)
-                  ..scaleByDouble(scale, scale, 1.0, 1.0)
-                  ..rotateX(rotX)
-                  ..rotateY(rotY),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(26),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: wallet.gradientColors.map(Color.new).toList(),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(
-                        alpha: isFront ? 0.42 : 0.22,
+                  widget.onOpenEditWalletSheet(wallet);
+                },
+                child: ValueListenableBuilder<Offset?>(
+                  valueListenable: _tiltNotifier,
+                  builder: (context, ptr, cardContent) {
+                    final rotX = isFront && ptr != null
+                        ? (0.5 - ptr.dy) * 0.16
+                        : 0.0;
+                    final rotY = isFront && ptr != null
+                        ? (ptr.dx - 0.5) * 0.20
+                        : 0.0;
+
+                    return AnimatedContainer(
+                      duration: Duration(
+                        milliseconds: ptr != null && isFront ? 75 : 440,
                       ),
-                      blurRadius: isFront ? 36 : 16,
-                      spreadRadius: -10,
-                      offset: Offset(0, isFront ? 18 : 8),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(26),
-                  child: Stack(
-                    children: [
-                      Positioned(
-                        right: -36,
-                        bottom: -48,
-                        child: Container(
-                          width: 170,
-                          height: 170,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.055),
-                              width: 22,
-                            ),
-                          ),
+                      curve: ptr != null && isFront
+                          ? Curves.easeOutCubic
+                          : KovaMotion.springCurve,
+                      transformAlignment: Alignment.center,
+                      transform: Matrix4.identity()
+                        ..setEntry(3, 2, 0.0011)
+                        ..scaleByDouble(scale, scale, 1.0, 1.0)
+                        ..rotateX(rotX)
+                        ..rotateY(rotY),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(26),
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: wallet.gradientColors.map(Color.new).toList(),
                         ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(
+                              alpha: isFront ? 0.38 : 0.20,
+                            ),
+                            blurRadius: isFront ? 26 : 12,
+                            spreadRadius: -8,
+                            offset: Offset(0, isFront ? 14 : 6),
+                          ),
+                        ],
                       ),
-                      if (isFront && _frontCardPointer != null)
-                        Positioned.fill(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: RadialGradient(
-                                center: Alignment(
-                                  _frontCardPointer!.dx * 2 - 1,
-                                  _frontCardPointer!.dy * 2 - 1,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(26),
+                        child: Stack(
+                          children: [
+                            Positioned(
+                              right: -36,
+                              bottom: -48,
+                              child: Container(
+                                width: 170,
+                                height: 170,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: Colors.white.withValues(
+                                      alpha: 0.055,
+                                    ),
+                                    width: 22,
+                                  ),
                                 ),
-                                radius: 0.65,
-                                colors: const [
-                                  Color(0x45FFFFFF),
-                                  Color(0x00FFFFFF),
-                                ],
                               ),
                             ),
-                          ),
+                            if (isFront && ptr != null)
+                              Positioned.fill(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: RadialGradient(
+                                      center: Alignment(
+                                        ptr.dx * 2 - 1,
+                                        ptr.dy * 2 - 1,
+                                      ),
+                                      radius: 0.65,
+                                      colors: const [
+                                        Color(0x45FFFFFF),
+                                        Color(0x00FFFFFF),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (isFront && showShimmer)
+                              const Positioned.fill(
+                                child: ShimmerSweepOverlay(),
+                              ),
+                            ?cardContent,
+                          ],
                         ),
-                      if (isFront && showShimmer)
-                        const Positioned.fill(child: ShimmerSweepOverlay()),
-                      Padding(
+                      ),
+                    );
+                  },
+                  child: Padding(
                         padding: const EdgeInsets.fromLTRB(22, 16, 22, 20),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1211,14 +1288,12 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                           ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
-          );
-        },
-      ),
-    );
+          ),
+        );
   }
 }

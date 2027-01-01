@@ -9,6 +9,7 @@ import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
 import '../../../core/widgets/brand_badge.dart';
+import '../../../core/widgets/kova_apple_motion.dart';
 import '../../../core/widgets/kova_avatar_circle.dart';
 import '../../../core/widgets/kova_micro_widgets.dart';
 
@@ -59,6 +60,7 @@ class HomeTabView extends StatefulWidget {
 
 class _HomeTabViewState extends State<HomeTabView> {
   final TextEditingController _searchCtrl = TextEditingController();
+  int _monthStepDir = 1;
 
   @override
   void dispose() {
@@ -129,6 +131,7 @@ class _HomeTabViewState extends State<HomeTabView> {
                       GestureDetector(
                         onTap: () {
                           HapticFeedback.selectionClick();
+                          setState(() => _monthStepDir = -1);
                           vm.stepMonth(-1);
                         },
                         child: Container(
@@ -161,14 +164,43 @@ class _HomeTabViewState extends State<HomeTabView> {
                               isDark: p.isDark,
                             ),
                             const SizedBox(width: 6),
-                            Text(
-                              'Th${vm.selectedMonth}/${vm.selectedYear}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: p.textStyle(
-                                size: 12.5,
-                                weight: FontWeight.w600,
-                                tabular: true,
+                            ClipRect(
+                              child: AnimatedSwitcher(
+                                duration: const Duration(milliseconds: 260),
+                                switchInCurve: KovaMotion.springCurve,
+                                switchOutCurve: Curves.easeInCubic,
+                                transitionBuilder: (child, anim) {
+                                  final label =
+                                      'Th${vm.selectedMonth}/${vm.selectedYear}';
+                                  final isIncoming =
+                                      child.key == ValueKey(label);
+                                  final dx = isIncoming
+                                      ? _monthStepDir * 0.45
+                                      : -_monthStepDir * 0.35;
+                                  return FadeTransition(
+                                    opacity: anim,
+                                    child: SlideTransition(
+                                      position: Tween<Offset>(
+                                        begin: Offset(dx, 0),
+                                        end: Offset.zero,
+                                      ).animate(anim),
+                                      child: child,
+                                    ),
+                                  );
+                                },
+                                child: Text(
+                                  'Th${vm.selectedMonth}/${vm.selectedYear}',
+                                  key: ValueKey(
+                                    'Th${vm.selectedMonth}/${vm.selectedYear}',
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: p.textStyle(
+                                    size: 12.5,
+                                    weight: FontWeight.w600,
+                                    tabular: true,
+                                  ),
+                                ),
                               ),
                             ),
                             if (vm.syncConfig.enabled) ...[
@@ -198,6 +230,7 @@ class _HomeTabViewState extends State<HomeTabView> {
                       GestureDetector(
                         onTap: () {
                           HapticFeedback.selectionClick();
+                          setState(() => _monthStepDir = 1);
                           vm.stepMonth(1);
                         },
                         child: Container(
@@ -460,46 +493,76 @@ class _HomeTabViewState extends State<HomeTabView> {
                     key: const ValueKey('home_hero_panel'),
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // 1:1 Scroll-Coupled Balance Hero + Apple Stocks Odometer!
+                      RepaintBoundary(
+                        child: AnimatedBuilder(
+                          animation: widget.scrollController,
+                          builder: (context, child) {
+                            final y = widget.scrollController.positions.length == 1
+                                ? widget.scrollController.offset.clamp(
+                                    0.0,
+                                    130.0,
+                                  )
+                                : 0.0;
+                            final t = (y / 130.0).clamp(0.0, 1.0);
+                            return Opacity(
+                              opacity: (1.0 - t * 0.65).clamp(0.35, 1.0),
+                              child: Transform.translate(
+                                offset: Offset(0, -t * 10.0),
+                                child: Transform.scale(
+                                  scale: 1.0 - t * 0.075,
+                                  alignment: Alignment.topCenter,
+                                  child: child,
+                                ),
+                              ),
+                            );
+                          },
+                          child: Column(
+                            children: [
+                              Text(
+                                'Tổng số dư khả dụng',
+                                style: p.textStyle(
+                                  size: 12.5,
+                                  weight: FontWeight.w500,
+                                  color: p.muted,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  vm.togglePrivate();
+                                },
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: PrivacyBlurMorph(
+                                    isPrivate: vm.isPrivate,
+                                    child: AppleOdometerVndText(
+                                      amount: vm.totalBalance,
+                                      style: p.textStyle(
+                                        size: isCompact ? 34 : 40,
+                                        weight: FontWeight.w700,
+                                        letterSpacing: -1.1,
+                                        height: 1.08,
+                                        tabular: true,
+                                      ),
+                                      suffixStyle: p.textStyle(
+                                        size: isCompact ? 18 : 22,
+                                        weight: FontWeight.w500,
+                                        color: p.muted,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                       Column(
                         children: [
-              Text(
-                'Tổng số dư khả dụng',
-                style: p.textStyle(
-                  size: 12.5,
-                  weight: FontWeight.w500,
-                  color: p.muted,
-                ),
-              ),
-              const SizedBox(height: 6),
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  vm.togglePrivate();
-                },
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: PrivacyBlurMorph(
-                    isPrivate: vm.isPrivate,
-                    child: RollingVndText(
-                      amount: vm.totalBalance,
-                      style: p.textStyle(
-                        size: isCompact ? 34 : 40,
-                        weight: FontWeight.w700,
-                        letterSpacing: -1.1,
-                        height: 1.05,
-                        tabular: true,
-                      ),
-                      suffixStyle: p.textStyle(
-                        size: isCompact ? 18 : 22,
-                        weight: FontWeight.w500,
-                        color: p.muted,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
+                          const SizedBox(height: 12),
 
               // Compact clickable cashflow pills (+ credit card debt badge if any)
               Wrap(
@@ -1842,85 +1905,96 @@ class _SwipeableTransactionRowState extends State<_SwipeableTransactionRow> {
     final isTransfer = tx.type == TransactionType.transfer;
     final isIncome = tx.type == TransactionType.income;
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: Stack(
-        alignment: Alignment.centerRight,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                GestureDetector(
-                  onTap: () {
-                    _closeSwipe();
-                    widget.onDuplicate();
-                  },
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: p.accent,
-                    ),
-                    child: const Icon(
-                      CupertinoIcons.doc_on_doc,
-                      color: Colors.white,
-                      size: 17,
-                    ),
+    final revealRatio = (-_dragOffset / 96.0).clamp(0.0, 1.0);
+    final actionScale = 0.45 + 0.55 * revealRatio;
+
+    return RepaintBoundary(
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: Stack(
+          alignment: Alignment.centerRight,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Transform.scale(
+                scale: actionScale,
+                alignment: Alignment.centerRight,
+                child: Opacity(
+                  opacity: revealRatio.clamp(0.0, 1.0),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: () {
+                          _closeSwipe();
+                          widget.onDuplicate();
+                        },
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: p.accent,
+                          ),
+                          child: const Icon(
+                            CupertinoIcons.doc_on_doc,
+                            color: Colors.white,
+                            size: 17,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: () {
+                          _closeSwipe();
+                          widget.onDelete();
+                        },
+                        child: Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: p.neg,
+                          ),
+                          child: const Icon(
+                            CupertinoIcons.trash,
+                            color: Colors.white,
+                            size: 17,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(width: 6),
-                GestureDetector(
-                  onTap: () {
-                    _closeSwipe();
-                    widget.onDelete();
-                  },
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: p.neg,
-                    ),
-                    child: const Icon(
-                      CupertinoIcons.trash,
-                      color: Colors.white,
-                      size: 17,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-          GestureDetector(
-            onTap: () {
-              if (_dragOffset < -20) {
-                _closeSwipe();
-              } else {
-                widget.onTap();
-              }
-            },
-            onLongPress: () {
-              HapticFeedback.mediumImpact();
-              widget.onContextMenu();
-            },
-            onSecondaryTap: widget.onContextMenu,
-            onHorizontalDragUpdate: (d) {
-              setState(() {
-                _dragOffset = (_dragOffset + d.delta.dx).clamp(-104.0, 0.0);
-              });
-            },
-            onHorizontalDragEnd: (_) {
-              setState(() {
-                _dragOffset = _dragOffset < -44 ? -98.0 : 0.0;
-              });
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutQuart,
-              transform: Matrix4.translationValues(_dragOffset, 0, 0),
+            GestureDetector(
+              onTap: () {
+                if (_dragOffset < -20) {
+                  _closeSwipe();
+                } else {
+                  widget.onTap();
+                }
+              },
+              onLongPress: () {
+                HapticFeedback.mediumImpact();
+                widget.onContextMenu();
+              },
+              onSecondaryTap: widget.onContextMenu,
+              onHorizontalDragUpdate: (d) {
+                setState(() {
+                  _dragOffset = (_dragOffset + d.delta.dx).clamp(-104.0, 0.0);
+                });
+              },
+              onHorizontalDragEnd: (_) {
+                setState(() {
+                  _dragOffset = _dragOffset < -44 ? -98.0 : 0.0;
+                });
+              },
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 280),
+                curve: KovaMotion.springCurve,
+                transform: Matrix4.translationValues(_dragOffset, 0, 0),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               decoration: BoxDecoration(
                 color: widget.isNew ? p.accentSoft : p.card,
@@ -1989,6 +2063,7 @@ class _SwipeableTransactionRowState extends State<_SwipeableTransactionRow> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

@@ -9,6 +9,7 @@ import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
 import '../../../core/widgets/brand_badge.dart';
+import '../../../core/widgets/kova_apple_motion.dart';
 import '../../../core/widgets/kova_micro_widgets.dart';
 
 class StatsTabView extends StatelessWidget {
@@ -170,12 +171,10 @@ class StatsTabView extends StatelessWidget {
 
         const SizedBox(height: 16),
 
-        // Monthly Recap Banner (Spotify-Wrapped style)
-        GestureDetector(
-          onTap: () {
-            HapticFeedback.lightImpact();
-            onOpenMonthlyRecap();
-          },
+        // Monthly Recap Banner (Apple Spring Tap + Full-screen Borderless Recap)
+        KovaSpringTap(
+          onTap: onOpenMonthlyRecap,
+          pressedScale: 0.965,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             decoration: BoxDecoration(
@@ -266,7 +265,7 @@ class StatsTabView extends StatelessWidget {
                           alignment: Alignment.centerLeft,
                           child: PrivacyBlurMorph(
                             isPrivate: vm.isPrivate,
-                            child: RollingVndText(
+                            child: AppleOdometerVndText(
                               amount: heroValue,
                               style: p.textStyle(
                                 size: 28,
@@ -347,21 +346,71 @@ class StatsTabView extends StatelessWidget {
                       }
                     }
 
+                    final frac = curve.length > 1
+                        ? (activeIdx / (curve.length - 1)).clamp(0.0, 1.0)
+                        : 0.5;
+                    const tipW = 104.0;
+                    final tipLeft = (frac * box.maxWidth - tipW / 2)
+                        .clamp(0.0, math.max(0.0, box.maxWidth - tipW))
+                        .toDouble();
+
                     return GestureDetector(
                       onTapDown: (d) => handleScrub(d.localPosition.dx),
                       onHorizontalDragUpdate: (d) =>
                           handleScrub(d.localPosition.dx),
                       child: RepaintBoundary(
                         child: SizedBox(
-                          height: 108,
+                          height: 128,
                           width: double.infinity,
-                          child: CustomPaint(
-                            painter: _AreaCurvePainter(
-                              points: curve,
-                              activeIdx: activeIdx,
-                              accent: p.accent,
-                              cardColor: p.card,
-                            ),
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Positioned(
+                                left: 0,
+                                right: 0,
+                                bottom: 0,
+                                height: 102,
+                                child: CustomPaint(
+                                  painter: _AreaCurvePainter(
+                                    points: curve,
+                                    activeIdx: activeIdx,
+                                    accent: p.accent,
+                                    cardColor: p.card,
+                                  ),
+                                ),
+                              ),
+                              // Floating Apple Health Spring Scrub Tooltip Pill
+                              AnimatedPositioned(
+                                duration: const Duration(milliseconds: 220),
+                                curve: KovaMotion.springCurve,
+                                left: tipLeft,
+                                top: 0,
+                                width: tipW,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: p.brand,
+                                    borderRadius: BorderRadius.circular(999),
+                                    boxShadow: p.elevBtn,
+                                  ),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      '${activePt.dayLabel}/${vm.selectedMonth} · ${VnFormat.shortVnd(activePt.amount)}',
+                                      style: p.textStyle(
+                                        size: 10.5,
+                                        weight: FontWeight.w700,
+                                        color: p.brandFg,
+                                        tabular: true,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
