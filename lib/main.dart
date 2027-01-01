@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'data/repositories/finance_repository.dart';
 import 'data/services/biometric_auth_service.dart';
+import 'data/services/kova_native_service.dart';
 import 'data/services/local_vault_service.dart';
 import 'data/services/secure_crypto_service.dart';
 import 'domain/use_cases/vietnamese_quick_parser.dart';
@@ -20,6 +21,7 @@ Future<void> main() async {
   final cryptoService = SecureCryptoService();
   final vaultService = LocalVaultService(crypto: cryptoService);
   final biometricService = BiometricAuthService();
+  final nativeService = KovaNativeService();
   final repository = FinanceRepository(
     vaultService: vaultService,
     cryptoService: cryptoService,
@@ -28,6 +30,7 @@ Future<void> main() async {
   final viewModel = KovaViewModel(
     repository: repository,
     parser: const VietnameseQuickParser(),
+    nativeService: nativeService,
   );
   await viewModel.initialize();
 

@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-enum TransactionType { expense, income }
+enum TransactionType { expense, income, transfer }
 
 enum CategoryId {
   food,
@@ -8,7 +8,33 @@ enum CategoryId {
   shopping,
   bills,
   fun,
-  income;
+  health,
+  housing,
+  education,
+  family,
+  invest,
+  gift,
+  other,
+  income,
+  transfer;
+
+  static const List<CategoryId> expenseCategories = [
+    CategoryId.food,
+    CategoryId.transport,
+    CategoryId.shopping,
+    CategoryId.bills,
+    CategoryId.fun,
+    CategoryId.health,
+    CategoryId.housing,
+    CategoryId.education,
+    CategoryId.family,
+    CategoryId.invest,
+    CategoryId.gift,
+    CategoryId.other,
+  ];
+
+  bool get isExpenseCategory =>
+      this != CategoryId.income && this != CategoryId.transfer;
 
   String get displayName => switch (this) {
     CategoryId.food => 'Ăn uống',
@@ -16,7 +42,15 @@ enum CategoryId {
     CategoryId.shopping => 'Mua sắm',
     CategoryId.bills => 'Hóa đơn',
     CategoryId.fun => 'Giải trí',
+    CategoryId.health => 'Sức khỏe',
+    CategoryId.housing => 'Nhà cửa',
+    CategoryId.education => 'Học tập',
+    CategoryId.family => 'Gia đình',
+    CategoryId.invest => 'Đầu tư',
+    CategoryId.gift => 'Quà tặng',
+    CategoryId.other => 'Khác',
     CategoryId.income => 'Thu nhập',
+    CategoryId.transfer => 'Chuyển ví',
   };
 
   int get colorValue => switch (this) {
@@ -25,7 +59,15 @@ enum CategoryId {
     CategoryId.shopping => 0xFFEC4899,
     CategoryId.bills => 0xFF6366F1,
     CategoryId.fun => 0xFF14B8A6,
+    CategoryId.health => 0xFFEF4444,
+    CategoryId.housing => 0xFF8B5CF6,
+    CategoryId.education => 0xFF3B82F6,
+    CategoryId.family => 0xFFF97316,
+    CategoryId.invest => 0xFF059669,
+    CategoryId.gift => 0xFFE11D48,
+    CategoryId.other => 0xFF64748B,
     CategoryId.income => 0xFF10B981,
+    CategoryId.transfer => 0xFF0EA5E9,
   };
 
   String get fallbackBrandKey => switch (this) {
@@ -34,13 +76,115 @@ enum CategoryId {
     CategoryId.shopping => 'bag',
     CategoryId.bills => 'evn',
     CategoryId.fun => 'cgv',
+    CategoryId.health => 'health',
+    CategoryId.housing => 'homeRent',
+    CategoryId.education => 'education',
+    CategoryId.family => 'family',
+    CategoryId.invest => 'invest',
+    CategoryId.gift => 'gift',
+    CategoryId.other => 'other',
     CategoryId.income => 'salary',
+    CategoryId.transfer => 'transfer',
   };
 
   static CategoryId fromKey(String raw) {
     return CategoryId.values.firstWhere(
       (e) => e.name == raw,
       orElse: () => CategoryId.food,
+    );
+  }
+}
+
+@immutable
+class CustomCategory {
+  const CustomCategory({
+    required this.id,
+    required this.name,
+    required this.iconKey,
+    required this.colorValue,
+    this.isIncome = false,
+  });
+
+  final String id;
+  final String name;
+  final String iconKey;
+  final int colorValue;
+  final bool isIncome;
+
+  CustomCategory copyWith({
+    String? name,
+    String? iconKey,
+    int? colorValue,
+    bool? isIncome,
+  }) {
+    return CustomCategory(
+      id: id,
+      name: name ?? this.name,
+      iconKey: iconKey ?? this.iconKey,
+      colorValue: colorValue ?? this.colorValue,
+      isIncome: isIncome ?? this.isIncome,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'iconKey': iconKey,
+    'colorValue': colorValue,
+    'isIncome': isIncome,
+  };
+
+  factory CustomCategory.fromJson(Map<String, dynamic> json) {
+    return CustomCategory(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      iconKey: json['iconKey'] as String? ?? 'star',
+      colorValue: (json['colorValue'] as num?)?.toInt() ?? 0xFF10B981,
+      isIncome: json['isIncome'] as bool? ?? false,
+    );
+  }
+}
+
+@immutable
+class CategoryDescriptor {
+  const CategoryDescriptor({
+    required this.key,
+    required this.name,
+    required this.colorValue,
+    required this.iconKey,
+    required this.isIncome,
+    required this.isCustom,
+    this.builtIn,
+  });
+
+  final String key;
+  final String name;
+  final int colorValue;
+  final String iconKey;
+  final bool isIncome;
+  final bool isCustom;
+  final CategoryId? builtIn;
+
+  factory CategoryDescriptor.fromBuiltIn(CategoryId id) {
+    return CategoryDescriptor(
+      key: id.name,
+      name: id.displayName,
+      colorValue: id.colorValue,
+      iconKey: id.fallbackBrandKey,
+      isIncome: id == CategoryId.income,
+      isCustom: false,
+      builtIn: id,
+    );
+  }
+
+  factory CategoryDescriptor.fromCustom(CustomCategory custom) {
+    return CategoryDescriptor(
+      key: custom.id,
+      name: custom.name,
+      colorValue: custom.colorValue,
+      iconKey: custom.iconKey,
+      isIncome: custom.isIncome,
+      isCustom: true,
     );
   }
 }
@@ -102,6 +246,20 @@ enum BottomBarStyle {
   }
 }
 
+enum DebtDirection {
+  lend,
+  borrow;
+
+  String get label => switch (this) {
+    DebtDirection.lend => 'Cho mượn',
+    DebtDirection.borrow => 'Đi vay',
+  };
+
+  static DebtDirection fromKey(String raw) {
+    return raw == 'borrow' ? DebtDirection.borrow : DebtDirection.lend;
+  }
+}
+
 @immutable
 class WalletAccount {
   const WalletAccount({
@@ -117,6 +275,8 @@ class WalletAccount {
     required this.gradientColors,
     this.creditLimit,
     this.statementNote,
+    this.statementDay,
+    this.paymentDueDay,
   });
 
   final String id;
@@ -131,6 +291,22 @@ class WalletAccount {
   final List<int> gradientColors;
   final int? creditLimit;
   final String? statementNote;
+  final int? statementDay;
+  final int? paymentDueDay;
+
+  bool get isCreditCard => creditLimit != null && creditLimit! > 0;
+
+  /// Current debt owed on a credit card (negative balance -> positive debt).
+  int get creditDebt => isCreditCard ? (balance < 0 ? -balance : 0) : 0;
+
+  /// Remaining spendable credit limit.
+  int get availableCredit =>
+      isCreditCard ? (creditLimit! - creditDebt).clamp(0, creditLimit!) : balance;
+
+  double get creditUtilization =>
+      isCreditCard && creditLimit! > 0
+          ? (creditDebt / creditLimit!).clamp(0.0, 1.0)
+          : 0.0;
 
   WalletAccount copyWith({
     String? name,
@@ -143,7 +319,12 @@ class WalletAccount {
     int? colorValue,
     List<int>? gradientColors,
     int? creditLimit,
+    bool clearCreditLimit = false,
     String? statementNote,
+    int? statementDay,
+    bool clearStatementDay = false,
+    int? paymentDueDay,
+    bool clearPaymentDueDay = false,
   }) {
     return WalletAccount(
       id: id,
@@ -156,8 +337,14 @@ class WalletAccount {
       hasChip: hasChip ?? this.hasChip,
       colorValue: colorValue ?? this.colorValue,
       gradientColors: gradientColors ?? this.gradientColors,
-      creditLimit: creditLimit ?? this.creditLimit,
+      creditLimit: clearCreditLimit ? null : (creditLimit ?? this.creditLimit),
       statementNote: statementNote ?? this.statementNote,
+      statementDay: clearStatementDay
+          ? null
+          : (statementDay ?? this.statementDay),
+      paymentDueDay: clearPaymentDueDay
+          ? null
+          : (paymentDueDay ?? this.paymentDueDay),
     );
   }
 
@@ -174,6 +361,8 @@ class WalletAccount {
     'gradientColors': gradientColors,
     'creditLimit': creditLimit,
     'statementNote': statementNote,
+    'statementDay': statementDay,
+    'paymentDueDay': paymentDueDay,
   };
 
   factory WalletAccount.fromJson(Map<String, dynamic> json) {
@@ -192,6 +381,8 @@ class WalletAccount {
           .toList(),
       creditLimit: (json['creditLimit'] as num?)?.toInt(),
       statementNote: json['statementNote'] as String?,
+      statementDay: (json['statementDay'] as num?)?.toInt(),
+      paymentDueDay: (json['paymentDueDay'] as num?)?.toInt(),
     );
   }
 }
@@ -210,6 +401,9 @@ class FinanceTransaction {
     required this.dayLabel,
     required this.timeLabel,
     required this.createdAtMs,
+    this.toWalletId,
+    this.customCategoryId,
+    this.receiptImagePath,
   });
 
   final String id;
@@ -223,8 +417,13 @@ class FinanceTransaction {
   final String dayLabel;
   final String timeLabel;
   final int createdAtMs;
+  final String? toWalletId;
+  final String? customCategoryId;
+  final String? receiptImagePath;
 
   DateTime get createdAt => DateTime.fromMillisecondsSinceEpoch(createdAtMs);
+
+  String get categoryKey => customCategoryId ?? categoryId.name;
 
   FinanceTransaction copyWith({
     String? id,
@@ -238,6 +437,12 @@ class FinanceTransaction {
     String? dayLabel,
     String? timeLabel,
     int? createdAtMs,
+    String? toWalletId,
+    bool clearToWalletId = false,
+    String? customCategoryId,
+    bool clearCustomCategoryId = false,
+    String? receiptImagePath,
+    bool clearReceiptImagePath = false,
   }) {
     return FinanceTransaction(
       id: id ?? this.id,
@@ -251,6 +456,13 @@ class FinanceTransaction {
       dayLabel: dayLabel ?? this.dayLabel,
       timeLabel: timeLabel ?? this.timeLabel,
       createdAtMs: createdAtMs ?? this.createdAtMs,
+      toWalletId: clearToWalletId ? null : (toWalletId ?? this.toWalletId),
+      customCategoryId: clearCustomCategoryId
+          ? null
+          : (customCategoryId ?? this.customCategoryId),
+      receiptImagePath: clearReceiptImagePath
+          ? null
+          : (receiptImagePath ?? this.receiptImagePath),
     );
   }
 
@@ -266,23 +478,33 @@ class FinanceTransaction {
     'dayLabel': dayLabel,
     'timeLabel': timeLabel,
     'createdAtMs': createdAtMs,
+    'toWalletId': toWalletId,
+    'customCategoryId': customCategoryId,
+    'receiptImagePath': receiptImagePath,
   };
 
   factory FinanceTransaction.fromJson(Map<String, dynamic> json) {
+    final rawType = json['type'] as String? ?? 'expense';
+    final parsedType = switch (rawType) {
+      'income' => TransactionType.income,
+      'transfer' => TransactionType.transfer,
+      _ => TransactionType.expense,
+    };
     return FinanceTransaction(
       id: json['id'] as String,
       title: json['title'] as String,
       brandLogo: json['brandLogo'] as String? ?? 'bag',
       brandColorValue: (json['brandColorValue'] as num).toInt(),
       amount: (json['amount'] as num).toInt(),
-      type: json['type'] == 'income'
-          ? TransactionType.income
-          : TransactionType.expense,
+      type: parsedType,
       categoryId: CategoryId.fromKey(json['categoryId'] as String),
       walletId: json['walletId'] as String,
       dayLabel: json['dayLabel'] as String,
       timeLabel: json['timeLabel'] as String,
       createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? 0,
+      toWalletId: json['toWalletId'] as String?,
+      customCategoryId: json['customCategoryId'] as String?,
+      receiptImagePath: json['receiptImagePath'] as String?,
     );
   }
 }
@@ -296,6 +518,7 @@ class SavingGoal {
     required this.currentAmount,
     required this.targetAmount,
     required this.colorValue,
+    this.deadlineMs,
   });
 
   final String id;
@@ -304,9 +527,13 @@ class SavingGoal {
   final int currentAmount;
   final int targetAmount;
   final int colorValue;
+  final int? deadlineMs;
 
   double get progress =>
       targetAmount <= 0 ? 0 : (currentAmount / targetAmount).clamp(0.0, 1.0);
+
+  DateTime? get deadline =>
+      deadlineMs == null ? null : DateTime.fromMillisecondsSinceEpoch(deadlineMs!);
 
   SavingGoal copyWith({
     String? name,
@@ -314,6 +541,8 @@ class SavingGoal {
     int? currentAmount,
     int? targetAmount,
     int? colorValue,
+    int? deadlineMs,
+    bool clearDeadline = false,
   }) {
     return SavingGoal(
       id: id,
@@ -322,6 +551,7 @@ class SavingGoal {
       currentAmount: currentAmount ?? this.currentAmount,
       targetAmount: targetAmount ?? this.targetAmount,
       colorValue: colorValue ?? this.colorValue,
+      deadlineMs: clearDeadline ? null : (deadlineMs ?? this.deadlineMs),
     );
   }
 
@@ -332,6 +562,7 @@ class SavingGoal {
     'currentAmount': currentAmount,
     'targetAmount': targetAmount,
     'colorValue': colorValue,
+    'deadlineMs': deadlineMs,
   };
 
   factory SavingGoal.fromJson(Map<String, dynamic> json) {
@@ -342,6 +573,7 @@ class SavingGoal {
       currentAmount: (json['currentAmount'] as num).toInt(),
       targetAmount: (json['targetAmount'] as num).toInt(),
       colorValue: (json['colorValue'] as num).toInt(),
+      deadlineMs: (json['deadlineMs'] as num?)?.toInt(),
     );
   }
 }
@@ -356,6 +588,12 @@ class RecurringBill {
     required this.dueDateLabel,
     required this.amount,
     required this.walletBadge,
+    this.dueDay = 1,
+    this.walletId,
+    this.categoryKey,
+    this.nextDueMs,
+    this.remindDaysBefore = 2,
+    this.lastPaidMs,
   });
 
   final String id;
@@ -365,6 +603,47 @@ class RecurringBill {
   final String dueDateLabel;
   final int amount;
   final String walletBadge;
+  final int dueDay;
+  final String? walletId;
+  final String? categoryKey;
+  final int? nextDueMs;
+  final int remindDaysBefore;
+  final int? lastPaidMs;
+
+  DateTime? get nextDueDate =>
+      nextDueMs == null ? null : DateTime.fromMillisecondsSinceEpoch(nextDueMs!);
+
+  RecurringBill copyWith({
+    String? name,
+    String? brandLogo,
+    List<int>? gradientColors,
+    String? dueDateLabel,
+    int? amount,
+    String? walletBadge,
+    int? dueDay,
+    String? walletId,
+    bool clearWalletId = false,
+    String? categoryKey,
+    int? nextDueMs,
+    int? remindDaysBefore,
+    int? lastPaidMs,
+  }) {
+    return RecurringBill(
+      id: id,
+      name: name ?? this.name,
+      brandLogo: brandLogo ?? this.brandLogo,
+      gradientColors: gradientColors ?? this.gradientColors,
+      dueDateLabel: dueDateLabel ?? this.dueDateLabel,
+      amount: amount ?? this.amount,
+      walletBadge: walletBadge ?? this.walletBadge,
+      dueDay: dueDay ?? this.dueDay,
+      walletId: clearWalletId ? null : (walletId ?? this.walletId),
+      categoryKey: categoryKey ?? this.categoryKey,
+      nextDueMs: nextDueMs ?? this.nextDueMs,
+      remindDaysBefore: remindDaysBefore ?? this.remindDaysBefore,
+      lastPaidMs: lastPaidMs ?? this.lastPaidMs,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -374,6 +653,12 @@ class RecurringBill {
     'dueDateLabel': dueDateLabel,
     'amount': amount,
     'walletBadge': walletBadge,
+    'dueDay': dueDay,
+    'walletId': walletId,
+    'categoryKey': categoryKey,
+    'nextDueMs': nextDueMs,
+    'remindDaysBefore': remindDaysBefore,
+    'lastPaidMs': lastPaidMs,
   };
 
   factory RecurringBill.fromJson(Map<String, dynamic> json) {
@@ -387,6 +672,167 @@ class RecurringBill {
       dueDateLabel: json['dueDateLabel'] as String,
       amount: (json['amount'] as num).toInt(),
       walletBadge: json['walletBadge'] as String,
+      dueDay: (json['dueDay'] as num?)?.toInt() ?? 1,
+      walletId: json['walletId'] as String?,
+      categoryKey: json['categoryKey'] as String?,
+      nextDueMs: (json['nextDueMs'] as num?)?.toInt(),
+      remindDaysBefore: (json['remindDaysBefore'] as num?)?.toInt() ?? 2,
+      lastPaidMs: (json['lastPaidMs'] as num?)?.toInt(),
+    );
+  }
+}
+
+@immutable
+class DebtRecord {
+  const DebtRecord({
+    required this.id,
+    required this.personName,
+    required this.amount,
+    this.paidAmount = 0,
+    required this.direction,
+    this.walletId,
+    this.note = '',
+    required this.createdAtMs,
+    this.dueDateMs,
+    this.isSettled = false,
+  });
+
+  final String id;
+  final String personName;
+  final int amount;
+  final int paidAmount;
+  final DebtDirection direction;
+  final String? walletId;
+  final String note;
+  final int createdAtMs;
+  final int? dueDateMs;
+  final bool isSettled;
+
+  int get remainingAmount =>
+      isSettled ? 0 : (amount - paidAmount).clamp(0, amount);
+
+  double get progress =>
+      amount <= 0 ? 1.0 : (paidAmount / amount).clamp(0.0, 1.0);
+
+  DateTime? get dueDate =>
+      dueDateMs == null ? null : DateTime.fromMillisecondsSinceEpoch(dueDateMs!);
+
+  DebtRecord copyWith({
+    String? personName,
+    int? amount,
+    int? paidAmount,
+    DebtDirection? direction,
+    String? walletId,
+    String? note,
+    int? dueDateMs,
+    bool clearDueDate = false,
+    bool? isSettled,
+  }) {
+    return DebtRecord(
+      id: id,
+      personName: personName ?? this.personName,
+      amount: amount ?? this.amount,
+      paidAmount: paidAmount ?? this.paidAmount,
+      direction: direction ?? this.direction,
+      walletId: walletId ?? this.walletId,
+      note: note ?? this.note,
+      createdAtMs: createdAtMs,
+      dueDateMs: clearDueDate ? null : (dueDateMs ?? this.dueDateMs),
+      isSettled: isSettled ?? this.isSettled,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'personName': personName,
+    'amount': amount,
+    'paidAmount': paidAmount,
+    'direction': direction.name,
+    'walletId': walletId,
+    'note': note,
+    'createdAtMs': createdAtMs,
+    'dueDateMs': dueDateMs,
+    'isSettled': isSettled,
+  };
+
+  factory DebtRecord.fromJson(Map<String, dynamic> json) {
+    return DebtRecord(
+      id: json['id'] as String,
+      personName: json['personName'] as String,
+      amount: (json['amount'] as num).toInt(),
+      paidAmount: (json['paidAmount'] as num?)?.toInt() ?? 0,
+      direction: DebtDirection.fromKey(json['direction'] as String? ?? 'lend'),
+      walletId: json['walletId'] as String?,
+      note: json['note'] as String? ?? '',
+      createdAtMs: (json['createdAtMs'] as num?)?.toInt() ?? 0,
+      dueDateMs: (json['dueDateMs'] as num?)?.toInt(),
+      isSettled: json['isSettled'] as bool? ?? false,
+    );
+  }
+}
+
+@immutable
+class TransactionFilter {
+  const TransactionFilter({
+    this.types = const {},
+    this.walletIds = const {},
+    this.categoryKeys = const {},
+    this.minAmount,
+    this.maxAmount,
+    this.startDate,
+    this.endDate,
+  });
+
+  final Set<TransactionType> types;
+  final Set<String> walletIds;
+  final Set<String> categoryKeys;
+  final int? minAmount;
+  final int? maxAmount;
+  final DateTime? startDate;
+  final DateTime? endDate;
+
+  static const TransactionFilter empty = TransactionFilter();
+
+  bool get isActive =>
+      types.isNotEmpty ||
+      walletIds.isNotEmpty ||
+      categoryKeys.isNotEmpty ||
+      minAmount != null ||
+      maxAmount != null ||
+      startDate != null ||
+      endDate != null;
+
+  int get activeCount {
+    var count = 0;
+    if (types.isNotEmpty) count++;
+    if (walletIds.isNotEmpty) count++;
+    if (categoryKeys.isNotEmpty) count++;
+    if (minAmount != null || maxAmount != null) count++;
+    if (startDate != null || endDate != null) count++;
+    return count;
+  }
+
+  TransactionFilter copyWith({
+    Set<TransactionType>? types,
+    Set<String>? walletIds,
+    Set<String>? categoryKeys,
+    int? minAmount,
+    bool clearMinAmount = false,
+    int? maxAmount,
+    bool clearMaxAmount = false,
+    DateTime? startDate,
+    bool clearStartDate = false,
+    DateTime? endDate,
+    bool clearEndDate = false,
+  }) {
+    return TransactionFilter(
+      types: types ?? this.types,
+      walletIds: walletIds ?? this.walletIds,
+      categoryKeys: categoryKeys ?? this.categoryKeys,
+      minAmount: clearMinAmount ? null : (minAmount ?? this.minAmount),
+      maxAmount: clearMaxAmount ? null : (maxAmount ?? this.maxAmount),
+      startDate: clearStartDate ? null : (startDate ?? this.startDate),
+      endDate: clearEndDate ? null : (endDate ?? this.endDate),
     );
   }
 }
@@ -400,6 +846,91 @@ class DailySpendPoint {
 }
 
 @immutable
+class MonthlySummaryPoint {
+  const MonthlySummaryPoint({
+    required this.year,
+    required this.month,
+    required this.income,
+    required this.expense,
+  });
+
+  final int year;
+  final int month;
+  final int income;
+  final int expense;
+
+  int get net => income - expense;
+  String get shortLabel => 'T$month';
+}
+
+@immutable
+class BudgetAlertItem {
+  const BudgetAlertItem({
+    required this.categoryKey,
+    required this.categoryName,
+    required this.colorValue,
+    required this.spent,
+    required this.limit,
+  });
+
+  final String categoryKey;
+  final String categoryName;
+  final int colorValue;
+  final int spent;
+  final int limit;
+
+  int get percent => limit <= 0 ? 0 : ((spent / limit) * 100).round();
+  bool get isOverBudget => limit > 0 && spent >= limit;
+}
+
+@immutable
+class MonthlyRecapData {
+  const MonthlyRecapData({
+    required this.year,
+    required this.month,
+    required this.totalIncome,
+    required this.totalExpense,
+    required this.netSavings,
+    required this.savingsRatePercent,
+    required this.transactionCount,
+    required this.topCategoryName,
+    required this.topCategoryAmount,
+    required this.topCategoryColorValue,
+    required this.topMerchantName,
+    required this.topMerchantAmount,
+    required this.topMerchantCount,
+    required this.highestSpendDay,
+    required this.highestSpendDayAmount,
+    required this.noSpendDays,
+    required this.withinDailyBudgetStreak,
+    required this.expenseDeltaPercent,
+    required this.totalSavedInGoals,
+    required this.activeGoalCount,
+  });
+
+  final int year;
+  final int month;
+  final int totalIncome;
+  final int totalExpense;
+  final int netSavings;
+  final int savingsRatePercent;
+  final int transactionCount;
+  final String? topCategoryName;
+  final int topCategoryAmount;
+  final int topCategoryColorValue;
+  final String? topMerchantName;
+  final int topMerchantAmount;
+  final int topMerchantCount;
+  final int? highestSpendDay;
+  final int highestSpendDayAmount;
+  final int noSpendDays;
+  final int withinDailyBudgetStreak;
+  final int? expenseDeltaPercent;
+  final int totalSavedInGoals;
+  final int activeGoalCount;
+}
+
+@immutable
 class AppSettings {
   const AppSettings({
     this.isDarkMode = false,
@@ -409,6 +940,12 @@ class AppSettings {
     this.faceIdEnabled = true,
     this.privacyBlurOnBackground = true,
     this.ownerName = 'Bui Duc Thang',
+    this.autoLockSeconds = 0,
+    this.dailyReminderEnabled = false,
+    this.dailyReminderHour = 21,
+    this.dailyReminderMinute = 0,
+    this.billReminderEnabled = true,
+    this.clipboardAutoDetect = true,
   });
 
   final bool isDarkMode;
@@ -418,6 +955,12 @@ class AppSettings {
   final bool faceIdEnabled;
   final bool privacyBlurOnBackground;
   final String ownerName;
+  final int autoLockSeconds;
+  final bool dailyReminderEnabled;
+  final int dailyReminderHour;
+  final int dailyReminderMinute;
+  final bool billReminderEnabled;
+  final bool clipboardAutoDetect;
 
   AppSettings copyWith({
     bool? isDarkMode,
@@ -427,6 +970,12 @@ class AppSettings {
     bool? faceIdEnabled,
     bool? privacyBlurOnBackground,
     String? ownerName,
+    int? autoLockSeconds,
+    bool? dailyReminderEnabled,
+    int? dailyReminderHour,
+    int? dailyReminderMinute,
+    bool? billReminderEnabled,
+    bool? clipboardAutoDetect,
   }) {
     return AppSettings(
       isDarkMode: isDarkMode ?? this.isDarkMode,
@@ -437,6 +986,12 @@ class AppSettings {
       privacyBlurOnBackground:
           privacyBlurOnBackground ?? this.privacyBlurOnBackground,
       ownerName: ownerName ?? this.ownerName,
+      autoLockSeconds: autoLockSeconds ?? this.autoLockSeconds,
+      dailyReminderEnabled: dailyReminderEnabled ?? this.dailyReminderEnabled,
+      dailyReminderHour: dailyReminderHour ?? this.dailyReminderHour,
+      dailyReminderMinute: dailyReminderMinute ?? this.dailyReminderMinute,
+      billReminderEnabled: billReminderEnabled ?? this.billReminderEnabled,
+      clipboardAutoDetect: clipboardAutoDetect ?? this.clipboardAutoDetect,
     );
   }
 
@@ -448,6 +1003,12 @@ class AppSettings {
     'faceIdEnabled': faceIdEnabled,
     'privacyBlurOnBackground': privacyBlurOnBackground,
     'ownerName': ownerName,
+    'autoLockSeconds': autoLockSeconds,
+    'dailyReminderEnabled': dailyReminderEnabled,
+    'dailyReminderHour': dailyReminderHour,
+    'dailyReminderMinute': dailyReminderMinute,
+    'billReminderEnabled': billReminderEnabled,
+    'clipboardAutoDetect': clipboardAutoDetect,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -462,6 +1023,12 @@ class AppSettings {
       privacyBlurOnBackground:
           json['privacyBlurOnBackground'] as bool? ?? true,
       ownerName: json['ownerName'] as String? ?? 'Bui Duc Thang',
+      autoLockSeconds: (json['autoLockSeconds'] as num?)?.toInt() ?? 0,
+      dailyReminderEnabled: json['dailyReminderEnabled'] as bool? ?? false,
+      dailyReminderHour: (json['dailyReminderHour'] as num?)?.toInt() ?? 21,
+      dailyReminderMinute: (json['dailyReminderMinute'] as num?)?.toInt() ?? 0,
+      billReminderEnabled: json['billReminderEnabled'] as bool? ?? true,
+      clipboardAutoDetect: json['clipboardAutoDetect'] as bool? ?? true,
     );
   }
 }
@@ -475,6 +1042,9 @@ class VaultSnapshot {
     required this.goals,
     required this.recurringBills,
     required this.settings,
+    this.customCategories = const [],
+    this.customBudgets = const {},
+    this.debts = const [],
   });
 
   final List<WalletAccount> wallets;
@@ -483,6 +1053,9 @@ class VaultSnapshot {
   final List<SavingGoal> goals;
   final List<RecurringBill> recurringBills;
   final AppSettings settings;
+  final List<CustomCategory> customCategories;
+  final Map<String, int> customBudgets;
+  final List<DebtRecord> debts;
 
   VaultSnapshot copyWith({
     List<WalletAccount>? wallets,
@@ -491,6 +1064,9 @@ class VaultSnapshot {
     List<SavingGoal>? goals,
     List<RecurringBill>? recurringBills,
     AppSettings? settings,
+    List<CustomCategory>? customCategories,
+    Map<String, int>? customBudgets,
+    List<DebtRecord>? debts,
   }) {
     return VaultSnapshot(
       wallets: wallets ?? this.wallets,
@@ -499,16 +1075,22 @@ class VaultSnapshot {
       goals: goals ?? this.goals,
       recurringBills: recurringBills ?? this.recurringBills,
       settings: settings ?? this.settings,
+      customCategories: customCategories ?? this.customCategories,
+      customBudgets: customBudgets ?? this.customBudgets,
+      debts: debts ?? this.debts,
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'version': 2,
+    'version': 3,
     'wallets': wallets.map((w) => w.toJson()).toList(),
     'transactions': transactions.map((t) => t.toJson()).toList(),
     'budgets': budgets.map((k, v) => MapEntry(k.name, v)),
+    'customBudgets': customBudgets,
     'goals': goals.map((g) => g.toJson()).toList(),
     'recurringBills': recurringBills.map((r) => r.toJson()).toList(),
+    'customCategories': customCategories.map((c) => c.toJson()).toList(),
+    'debts': debts.map((d) => d.toJson()).toList(),
     'settings': settings.toJson(),
   };
 
@@ -518,6 +1100,12 @@ class VaultSnapshot {
     for (final entry in rawBudgets.entries) {
       budgets[CategoryId.fromKey(entry.key)] = (entry.value as num).toInt();
     }
+    final rawCustomBudgets =
+        json['customBudgets'] as Map<String, dynamic>? ?? {};
+    final customBudgets = <String, int>{};
+    for (final entry in rawCustomBudgets.entries) {
+      customBudgets[entry.key] = (entry.value as num).toInt();
+    }
     return VaultSnapshot(
       wallets: (json['wallets'] as List<dynamic>? ?? const [])
           .map((e) => WalletAccount.fromJson(e as Map<String, dynamic>))
@@ -526,11 +1114,18 @@ class VaultSnapshot {
           .map((e) => FinanceTransaction.fromJson(e as Map<String, dynamic>))
           .toList(),
       budgets: budgets,
+      customBudgets: customBudgets,
       goals: (json['goals'] as List<dynamic>? ?? const [])
           .map((e) => SavingGoal.fromJson(e as Map<String, dynamic>))
           .toList(),
       recurringBills: (json['recurringBills'] as List<dynamic>? ?? const [])
           .map((e) => RecurringBill.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      customCategories: (json['customCategories'] as List<dynamic>? ?? const [])
+          .map((e) => CustomCategory.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      debts: (json['debts'] as List<dynamic>? ?? const [])
+          .map((e) => DebtRecord.fromJson(e as Map<String, dynamic>))
           .toList(),
       settings: AppSettings.fromJson(
         json['settings'] as Map<String, dynamic>? ?? {},

@@ -57,18 +57,38 @@ class FinanceRepository {
 
   String exportTransactionsCsv(VaultSnapshot snapshot) {
     final walletNames = {for (final w in snapshot.wallets) w.id: w.name};
+    final customCatNames = {
+      for (final c in snapshot.customCategories) c.id: c.name,
+    };
     final buffer = StringBuffer('Ngay,Gio,TieuDe,DanhMuc,Loai,Vi,SoTienVND\n');
     for (final tx in snapshot.transactions) {
       String esc(String v) => '"${v.replaceAll('"', '""')}"';
+      final catName = tx.customCategoryId != null
+          ? (customCatNames[tx.customCategoryId!] ?? tx.categoryId.displayName)
+          : tx.categoryId.displayName;
+      final typeLabel = switch (tx.type) {
+        TransactionType.income => 'Thu',
+        TransactionType.transfer => 'ChuyenVi',
+        TransactionType.expense => 'Chi',
+      };
+      final walletLabel = tx.type == TransactionType.transfer &&
+              tx.toWalletId != null
+          ? '${walletNames[tx.walletId] ?? tx.walletId} -> ${walletNames[tx.toWalletId!] ?? tx.toWalletId!}'
+          : (walletNames[tx.walletId] ?? tx.walletId);
+      final signedAmount = switch (tx.type) {
+        TransactionType.income => tx.amount,
+        TransactionType.transfer => tx.amount,
+        TransactionType.expense => -tx.amount,
+      };
       buffer.writeln(
         [
           esc(tx.dayLabel),
           esc(tx.timeLabel),
           esc(tx.title),
-          esc(tx.categoryId.displayName),
-          tx.type == TransactionType.income ? 'Thu' : 'Chi',
-          esc(walletNames[tx.walletId] ?? tx.walletId),
-          tx.type == TransactionType.income ? tx.amount : -tx.amount,
+          esc(catName),
+          typeLabel,
+          esc(walletLabel),
+          signedAmount,
         ].join(','),
       );
     }

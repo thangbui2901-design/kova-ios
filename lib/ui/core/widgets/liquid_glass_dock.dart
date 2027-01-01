@@ -51,6 +51,7 @@ class LiquidGlassDock extends StatelessWidget {
     required this.minimized,
     required this.onSelectTab,
     required this.onTapAdd,
+    this.onLongPressAdd,
   });
 
   final int activeIndex;
@@ -58,6 +59,7 @@ class LiquidGlassDock extends StatelessWidget {
   final bool minimized;
   final ValueChanged<int> onSelectTab;
   final VoidCallback onTapAdd;
+  final VoidCallback? onLongPressAdd;
 
   @override
   Widget build(BuildContext context) {
@@ -167,12 +169,18 @@ class LiquidGlassDock extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          // Detached borderless frosted glass '+' circle
+          // Detached borderless frosted glass '+' circle (long-press -> Voice!)
           GestureDetector(
             onTap: () {
               HapticFeedback.lightImpact();
               onTapAdd();
             },
+            onLongPress: onLongPressAdd == null
+                ? null
+                : () {
+                    HapticFeedback.heavyImpact();
+                    onLongPressAdd!();
+                  },
             child: _GlassShell(
               height: 56,
               width: 56,
@@ -209,6 +217,12 @@ class LiquidGlassDock extends StatelessWidget {
                       HapticFeedback.lightImpact();
                       onTapAdd();
                     },
+                    onLongPress: onLongPressAdd == null
+                        ? null
+                        : () {
+                            HapticFeedback.heavyImpact();
+                            onLongPressAdd!();
+                          },
                     child: Container(
                       width: 42,
                       height: 42,
@@ -339,6 +353,12 @@ class LiquidGlassDock extends StatelessWidget {
                     HapticFeedback.lightImpact();
                     onTapAdd();
                   },
+                  onLongPress: onLongPressAdd == null
+                      ? null
+                      : () {
+                          HapticFeedback.heavyImpact();
+                          onLongPressAdd!();
+                        },
                   child: Container(
                     width: 44,
                     height: 44,

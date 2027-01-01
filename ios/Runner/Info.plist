@@ -10,8 +10,68 @@
 	<string>Kova</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Kova sử dụng Face ID để bảo vệ và mở khóa két dữ liệu tài chính cá nhân của bạn.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Kova cần quyền Camera để chụp hóa đơn và đọc số tiền 100% offline ngay trên iPhone.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Kova cần quyền Thư viện ảnh để chọn ảnh hóa đơn và trích xuất số tiền offline.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Kova cần quyền Micro để bạn ghi nhanh chi tiêu bằng giọng nói tiếng Việt.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Kova sử dụng nhận diện giọng nói tiếng Việt để tự động điền số tiền và danh mục chi tiêu.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.kova.kova</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>kova</string>
+			</array>
+		</dict>
+	</array>
+	<key>UIApplicationShortcutItems</key>
+	<array>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.kova.action.expense</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Ghi chi tiêu</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>Nhập nhanh khoản chi mới</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>arrow.up.right.circle.fill</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.kova.action.quick</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Gõ nhanh</string>
+			<key>UIApplicationShortcutItemSubtitle</key>
+			<string>VD: cafe 55k momo</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>bolt.fill</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.kova.action.income</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Ghi thu nhập</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>arrow.down.left.circle.fill</string>
+		</dict>
+		<dict>
+			<key>UIApplicationShortcutItemType</key>
+			<string>com.kova.action.transfer</string>
+			<key>UIApplicationShortcutItemTitle</key>
+			<string>Chuyển giữa các ví</string>
+			<key>UIApplicationShortcutItemIconSymbolName</key>
+			<string>arrow.left.arrow.right</string>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>

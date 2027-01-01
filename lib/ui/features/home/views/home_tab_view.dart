@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../domain/models/finance_models.dart';
+import '../../../../domain/use_cases/bank_sms_parser.dart';
 import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
@@ -19,6 +20,9 @@ class HomeTabView extends StatefulWidget {
     required this.onOpenMonthPicker,
     required this.onOpenAddWallet,
     required this.onOpenSettings,
+    required this.onOpenFilterSheet,
+    required this.onOpenMonthlyRecap,
+    required this.onOpenSmsInAddSheet,
     required this.onOpenTransactionDetail,
     required this.onOpenTransactionContext,
   });
@@ -35,6 +39,9 @@ class HomeTabView extends StatefulWidget {
   final VoidCallback onOpenMonthPicker;
   final VoidCallback onOpenAddWallet;
   final VoidCallback onOpenSettings;
+  final VoidCallback onOpenFilterSheet;
+  final VoidCallback onOpenMonthlyRecap;
+  final ValueChanged<DetectedBankSms> onOpenSmsInAddSheet;
   final ValueChanged<FinanceTransaction> onOpenTransactionDetail;
   final ValueChanged<FinanceTransaction> onOpenTransactionContext;
 
@@ -55,12 +62,19 @@ class _HomeTabViewState extends State<HomeTabView> {
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
     final vm = widget.viewModel;
-    final cats = vm.expenseCategoryStats.where((c) => c.totalAmount > 0).toList();
+    final cats = vm.expenseCategoryStats
+        .where((c) => c.totalAmount > 0)
+        .toList();
     final totCat = cats.fold<int>(0, (s, c) => s + c.totalAmount);
     final focusedCat = cats
-        .where((c) => c.category == vm.activePulseCategory)
+        .where((c) => c.categoryKey == vm.activePulseCategoryKey)
         .firstOrNull;
     final filtered = vm.filteredTransactions;
+    final alerts = vm.budgetAlerts;
+    final sms = vm.detectedClipboardSms;
+    final ownerInitial = vm.settings.ownerName.trim().isNotEmpty
+        ? vm.settings.ownerName.trim()[0].toUpperCase()
+        : 'K';
 
     final grouped = <String, List<FinanceTransaction>>{};
     for (final tx in filtered) {
@@ -106,10 +120,10 @@ class _HomeTabViewState extends State<HomeTabView> {
                           shape: BoxShape.circle,
                           color: p.accent,
                         ),
-                        child: const Center(
+                        child: Center(
                           child: Text(
-                            'T',
-                            style: TextStyle(
+                            ownerInitial,
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
                               fontWeight: FontWeight.w700,
@@ -147,8 +161,10 @@ class _HomeTabViewState extends State<HomeTabView> {
                 KovaCircleButton(
                   icon: CupertinoIcons.search,
                   size: 36,
-                  color: vm.searchOpen ? p.accent : p.text,
-                  tooltip: 'Tìm giao dịch',
+                  color: (vm.searchOpen || vm.transactionFilter.isActive)
+                      ? p.accent
+                      : p.text,
+                  tooltip: 'Tìm & lọc giao dịch',
                   onTap: () {
                     vm.toggleSearch();
                     if (!vm.searchOpen) _searchCtrl.clear();
@@ -167,7 +183,6 @@ class _HomeTabViewState extends State<HomeTabView> {
                   },
                 ),
                 const SizedBox(width: 6),
-                // Crisp native iOS Settings Gear icon (Ảnh 1!)
                 KovaCircleButton(
                   icon: CupertinoIcons.gear_alt_fill,
                   size: 36,
@@ -179,13 +194,32 @@ class _HomeTabViewState extends State<HomeTabView> {
           ],
         ),
 
-        const SizedBox(height: 22),
+        // Smart Clipboard Bank SMS Detection Banner
+        if (sms != null) ...[
+          const SizedBox(height: 14),
+          _BankSmsBanner(
+            sms: sms,
+            onQuickLog: () {
+              HapticFeedback.mediumImpact();
+              vm.quickAcceptClipboardSms();
+            },
+            onEdit: () {
+              HapticFeedback.selectionClick();
+              final captured = sms;
+              vm.dismissClipboardSms();
+              widget.onOpenSmsInAddSheet(captured);
+            },
+            onDismiss: vm.dismissClipboardSms,
+          ),
+        ],
 
-        if (vm.searchOpen)
+        const SizedBox(height: 20),
+
+        if (vm.searchOpen) ...[
           KovaSurfaceCard(
             hero: true,
             radius: 22,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
             child: Row(
               children: [
                 Icon(CupertinoIcons.search, size: 17, color: p.muted),
@@ -209,19 +243,101 @@ class _HomeTabViewState extends State<HomeTabView> {
                       _searchCtrl.clear();
                       vm.setSearchQuery('');
                     },
-                    child: Text(
-                      'Xóa',
-                      style: p.textStyle(
-                        size: 12,
-                        weight: FontWeight.w600,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Icon(
+                        CupertinoIcons.xmark_circle_fill,
+                        size: 16,
                         color: p.muted,
                       ),
                     ),
                   ),
+                GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    widget.onOpenFilterSheet();
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: vm.transactionFilter.isActive
+                          ? p.accent
+                          : p.cardSub,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          CupertinoIcons.slider_horizontal_3,
+                          size: 14,
+                          color: vm.transactionFilter.isActive
+                              ? Colors.white
+                              : p.text,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          vm.transactionFilter.isActive
+                              ? 'Lọc (${vm.transactionFilter.activeCount})'
+                              : 'Lọc',
+                          style: p.textStyle(
+                            size: 12,
+                            weight: FontWeight.w600,
+                            color: vm.transactionFilter.isActive
+                                ? Colors.white
+                                : p.text,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
-          )
-        else ...[
+          ),
+          if (vm.transactionFilter.isActive || vm.searchQuery.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: p.cardSub,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${filtered.length} giao dịch · Chi −${VnFormat.shortVnd(vm.filteredExpenseTotal)}'
+                      '${vm.filteredIncomeTotal > 0 ? ' · Thu +${VnFormat.shortVnd(vm.filteredIncomeTotal)}' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: p.textStyle(
+                        size: 12,
+                        weight: FontWeight.w600,
+                        tabular: true,
+                      ),
+                    ),
+                  ),
+                  if (vm.transactionFilter.isActive)
+                    GestureDetector(
+                      onTap: vm.clearTransactionFilter,
+                      child: Text(
+                        'Xóa lọc',
+                        style: p.textStyle(
+                          size: 12,
+                          weight: FontWeight.w700,
+                          color: p.accent,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ] else ...[
           // Open Flagship Balance Hero
           Column(
             children: [
@@ -252,11 +368,13 @@ class _HomeTabViewState extends State<HomeTabView> {
                   ),
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 12),
 
-              // Compact clickable cashflow pills
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              // Compact clickable cashflow pills (+ credit card debt badge if any)
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 6,
                 children: [
                   GestureDetector(
                     onTap: () {
@@ -286,7 +404,6 @@ class _HomeTabViewState extends State<HomeTabView> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
                   GestureDetector(
                     onTap: () {
                       vm.setStatsSegment(StatsSegment.expense);
@@ -316,12 +433,38 @@ class _HomeTabViewState extends State<HomeTabView> {
                       ),
                     ),
                   ),
+                  if (vm.totalCreditDebt > 0)
+                    GestureDetector(
+                      onTap: () => vm.setActiveTab(2),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.negSoft,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: PrivacyBlurMorph(
+                          isPrivate: vm.isPrivate,
+                          child: Text(
+                            'Dư nợ thẻ −${VnFormat.shortVnd(vm.totalCreditDebt)}',
+                            style: p.textStyle(
+                              size: 11.5,
+                              weight: FontWeight.w600,
+                              color: p.neg,
+                              tabular: true,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
 
               const SizedBox(height: 22),
 
-              // 4 Signature iOS Circular Action Buttons — ALL wired to real actions!
+              // 4 Signature iOS Circular Action Buttons
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceAround,
                 children: [
@@ -330,7 +473,8 @@ class _HomeTabViewState extends State<HomeTabView> {
                     icon: CupertinoIcons.arrow_up_right,
                     background: p.brand,
                     iconColor: p.brandFg,
-                    onTap: () => widget.onOpenAdd(type: TransactionType.expense),
+                    onTap: () =>
+                        widget.onOpenAdd(type: TransactionType.expense),
                   ),
                   _QuickActionCircle(
                     label: 'Ghi thu',
@@ -385,7 +529,7 @@ class _HomeTabViewState extends State<HomeTabView> {
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: focusedCat != null
-                                      ? Color(focusedCat.category.colorValue)
+                                      ? Color(focusedCat.colorValue)
                                       : p.pos,
                                 ),
                               ),
@@ -393,7 +537,7 @@ class _HomeTabViewState extends State<HomeTabView> {
                               Flexible(
                                 child: Text(
                                   focusedCat != null
-                                      ? '${focusedCat.category.displayName} · Tháng ${vm.selectedMonth}'
+                                      ? '${focusedCat.name} · Tháng ${vm.selectedMonth}'
                                       : 'Chi tiêu tháng ${vm.selectedMonth}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -459,20 +603,95 @@ class _HomeTabViewState extends State<HomeTabView> {
                           ),
                         ),
                         const SizedBox(height: 5),
-                        Text(
-                          vm.totalBudget > 0
-                              ? 'Mức ${VnFormat.shortVnd(vm.totalBudget)}'
-                              : 'Cài ở tab Quỹ',
-                          style: p.textStyle(
-                            size: 11.5,
-                            color: p.muted,
-                            tabular: true,
+                        if (vm.monthTransactions.isNotEmpty)
+                          GestureDetector(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              widget.onOpenMonthlyRecap();
+                            },
+                            child: Text(
+                              'Tổng kết tháng ›',
+                              style: p.textStyle(
+                                size: 11.5,
+                                weight: FontWeight.w600,
+                                color: p.accent,
+                              ),
+                            ),
+                          )
+                        else
+                          Text(
+                            vm.totalBudget > 0
+                                ? 'Mức ${VnFormat.shortVnd(vm.totalBudget)}'
+                                : 'Cài ở tab Quỹ',
+                            style: p.textStyle(
+                              size: 11.5,
+                              color: p.muted,
+                              tabular: true,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                   ],
                 ),
+
+                // Budget Warning Pill (>= 80% or >= 100%)
+                if (alerts.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  GestureDetector(
+                    onTap: () => vm.setActiveTab(3),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: alerts.first.isOverBudget
+                            ? p.negSoft
+                            : const Color(0x26F59E0B),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            CupertinoIcons.exclamationmark_triangle_fill,
+                            size: 14,
+                            color: alerts.first.isOverBudget
+                                ? p.neg
+                                : const Color(0xFFD97706),
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              alerts.first.isOverBudget
+                                  ? '${alerts.first.categoryName} đã vượt mức (${alerts.first.percent}%)'
+                                  : '${alerts.first.categoryName} đã dùng ${alerts.first.percent}% hạn mức',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: p.textStyle(
+                                size: 12,
+                                weight: FontWeight.w600,
+                                color: alerts.first.isOverBudget
+                                    ? p.neg
+                                    : const Color(0xFFD97706),
+                              ),
+                            ),
+                          ),
+                          if (alerts.length > 1)
+                            Text(
+                              '+${alerts.length - 1}',
+                              style: p.textStyle(
+                                size: 11.5,
+                                weight: FontWeight.w700,
+                                color: alerts.first.isOverBudget
+                                    ? p.neg
+                                    : const Color(0xFFD97706),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
 
                 const SizedBox(height: 16),
 
@@ -501,12 +720,14 @@ class _HomeTabViewState extends State<HomeTabView> {
                             child: GestureDetector(
                               onTap: () {
                                 HapticFeedback.selectionClick();
-                                vm.togglePulseCategory(cats[i].category);
+                                vm.togglePulseCategoryByKey(
+                                  cats[i].categoryKey,
+                                );
                               },
                               child: TweenAnimationBuilder<double>(
                                 tween: Tween<double>(
-                                  end: vm.activePulseCategory ==
-                                          cats[i].category
+                                  end: vm.activePulseCategoryKey ==
+                                          cats[i].categoryKey
                                       ? 1.24
                                       : 1.0,
                                 ),
@@ -517,14 +738,14 @@ class _HomeTabViewState extends State<HomeTabView> {
                                 child: AnimatedOpacity(
                                   duration: const Duration(milliseconds: 180),
                                   opacity:
-                                      vm.activePulseCategory != null &&
-                                          vm.activePulseCategory !=
-                                              cats[i].category
+                                      vm.activePulseCategoryKey != null &&
+                                          vm.activePulseCategoryKey !=
+                                              cats[i].categoryKey
                                       ? 0.25
                                       : 1.0,
                                   child: Container(
                                     decoration: BoxDecoration(
-                                      color: Color(cats[i].category.colorValue),
+                                      color: Color(cats[i].colorValue),
                                       borderRadius: BorderRadius.circular(999),
                                     ),
                                   ),
@@ -544,9 +765,10 @@ class _HomeTabViewState extends State<HomeTabView> {
                       final pct = totCat == 0
                           ? 0
                           : ((c.totalAmount / totCat) * 100).round();
-                      final selected = vm.activePulseCategory == c.category;
+                      final selected =
+                          vm.activePulseCategoryKey == c.categoryKey;
                       return GestureDetector(
-                        onTap: () => vm.togglePulseCategory(c.category),
+                        onTap: () => vm.togglePulseCategoryByKey(c.categoryKey),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -555,12 +777,12 @@ class _HomeTabViewState extends State<HomeTabView> {
                               height: 8,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: Color(c.category.colorValue),
+                                color: Color(c.colorValue),
                               ),
                             ),
                             const SizedBox(width: 5),
                             Text(
-                              '${c.category.displayName} ',
+                              '${c.name} ',
                               style: p.textStyle(
                                 size: 12,
                                 weight: selected
@@ -589,7 +811,7 @@ class _HomeTabViewState extends State<HomeTabView> {
 
           const SizedBox(height: 22),
 
-          // My Wallets Mini Carousel (or clean Empty CTA)
+          // My Wallets Mini Carousel
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -667,7 +889,11 @@ class _HomeTabViewState extends State<HomeTabView> {
                         ],
                       ),
                     ),
-                    Icon(CupertinoIcons.chevron_right, size: 15, color: p.muted),
+                    Icon(
+                      CupertinoIcons.chevron_right,
+                      size: 15,
+                      color: p.muted,
+                    ),
                   ],
                 ),
               ),
@@ -747,7 +973,7 @@ class _HomeTabViewState extends State<HomeTabView> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                w.label,
+                                w.isCreditCard ? 'Dư nợ tín dụng' : w.label,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
@@ -759,7 +985,11 @@ class _HomeTabViewState extends State<HomeTabView> {
                               PrivacyBlurMorph(
                                 isPrivate: vm.isPrivate,
                                 child: Text(
-                                  '${w.balance < 0 ? '−' : ''}${VnFormat.shortVnd(w.balance)}',
+                                  w.isCreditCard
+                                      ? (w.creditDebt > 0
+                                            ? '−${VnFormat.shortVnd(w.creditDebt)}'
+                                            : '0 đ')
+                                      : '${w.balance < 0 ? '−' : ''}${VnFormat.shortVnd(w.balance)}',
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 14.5,
@@ -780,21 +1010,21 @@ class _HomeTabViewState extends State<HomeTabView> {
 
         const SizedBox(height: 22),
 
-        // Grouped Transactions Feed (or clean Empty State)
+        // Grouped Transactions Feed
         if (grouped.isEmpty)
           KovaSurfaceCard(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
             child: Column(
               children: [
                 Text(
-                  vm.searchQuery.isNotEmpty
+                  (vm.searchQuery.isNotEmpty || vm.transactionFilter.isActive)
                       ? 'Không tìm thấy giao dịch phù hợp'
                       : 'Chưa có giao dịch trong tháng ${vm.selectedMonth}',
                   style: p.textStyle(size: 14, weight: FontWeight.w600),
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Chạm nút + bên dưới hoặc "Gõ nhanh" để ghi khoản thu chi đầu tiên.',
+                  'Chạm nút + (hoặc giữ + để nói) để ghi khoản thu chi đầu tiên.',
                   textAlign: TextAlign.center,
                   style: p.textStyle(size: 12.5, color: p.muted, height: 1.4),
                 ),
@@ -818,14 +1048,13 @@ class _HomeTabViewState extends State<HomeTabView> {
                   ),
                   Text(
                     VnFormat.signedVnd(
-                      entry.value.fold<int>(
-                        0,
-                        (s, x) =>
-                            s +
+                      entry.value.fold<int>(0, (s, x) {
+                        if (x.type == TransactionType.transfer) return s;
+                        return s +
                             (x.type == TransactionType.income
                                 ? x.amount
-                                : -x.amount),
-                      ),
+                                : -x.amount);
+                      }),
                     ),
                     style: p.textStyle(
                       size: 12,
@@ -841,11 +1070,16 @@ class _HomeTabViewState extends State<HomeTabView> {
               padding: const EdgeInsets.all(8),
               child: Column(
                 children: entry.value.map((tx) {
-                  final walletName = vm.walletById(tx.walletId)?.name ?? 'Ví';
+                  final fromName = vm.walletById(tx.walletId)?.name ?? 'Ví';
+                  final subtitleWallet =
+                      tx.type == TransactionType.transfer &&
+                          tx.toWalletId != null
+                      ? '$fromName → ${vm.walletById(tx.toWalletId!)?.name ?? 'Ví'}'
+                      : fromName;
                   return _SwipeableTransactionRow(
                     key: ValueKey(tx.id),
                     tx: tx,
-                    walletName: walletName,
+                    walletName: subtitleWallet,
                     isNew: vm.lastNewTxId == tx.id,
                     onTap: () => widget.onOpenTransactionDetail(tx),
                     onContextMenu: () => widget.onOpenTransactionContext(tx),
@@ -858,6 +1092,124 @@ class _HomeTabViewState extends State<HomeTabView> {
             const SizedBox(height: 16),
           ],
       ],
+    );
+  }
+}
+
+class _BankSmsBanner extends StatelessWidget {
+  const _BankSmsBanner({
+    required this.sms,
+    required this.onQuickLog,
+    required this.onEdit,
+    required this.onDismiss,
+  });
+
+  final DetectedBankSms sms;
+  final VoidCallback onQuickLog;
+  final VoidCallback onEdit;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = KovaThemeScope.of(context);
+    final isInc = sms.type == TransactionType.income;
+    return KovaSurfaceCard(
+      hero: true,
+      radius: 22,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              BrandSquircleBadge(
+                logoKey: sms.brandLogo,
+                colorValue: sms.brandColorValue,
+                size: 38,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Phát hiện biến động ${sms.bankName}',
+                      style: p.textStyle(
+                        size: 11.5,
+                        weight: FontWeight.w600,
+                        color: p.accent,
+                      ),
+                    ),
+                    Text(
+                      '${sms.title} · ${isInc ? '+' : '−'}${VnFormat.vnd(sms.amount)} ₫',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: p.textStyle(
+                        size: 13.5,
+                        weight: FontWeight.w700,
+                        tabular: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              GestureDetector(
+                onTap: onDismiss,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(CupertinoIcons.xmark, size: 14, color: p.muted),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: onEdit,
+                  child: Container(
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: p.cardSub,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Center(
+                      child: Text(
+                        'Xem & sửa',
+                        style: p.textStyle(size: 12.5, weight: FontWeight.w600),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: GestureDetector(
+                  onTap: onQuickLog,
+                  child: Container(
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: p.brand,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Center(
+                      child: Text(
+                        'Ghi ngay',
+                        style: p.textStyle(
+                          size: 12.5,
+                          weight: FontWeight.w700,
+                          color: p.brandFg,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -941,6 +1293,8 @@ class _SwipeableTransactionRowState extends State<_SwipeableTransactionRow> {
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
     final tx = widget.tx;
+    final isTransfer = tx.type == TransactionType.transfer;
+    final isIncome = tx.type == TransactionType.income;
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(20),
@@ -1037,14 +1391,28 @@ class _SwipeableTransactionRowState extends State<_SwipeableTransactionRow> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          tx.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: p.textStyle(
-                            size: 14,
-                            weight: FontWeight.w600,
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                tx.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: p.textStyle(
+                                  size: 14,
+                                  weight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            if (tx.receiptImagePath != null) ...[
+                              const SizedBox(width: 5),
+                              Icon(
+                                CupertinoIcons.photo,
+                                size: 12,
+                                color: p.accent,
+                              ),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -1058,13 +1426,15 @@ class _SwipeableTransactionRowState extends State<_SwipeableTransactionRow> {
                   ),
                   const SizedBox(width: 10),
                   Text(
-                    '${tx.type == TransactionType.income ? '+' : '−'}${VnFormat.vnd(tx.amount)} ₫',
+                    isTransfer
+                        ? '⇄ ${VnFormat.vnd(tx.amount)} ₫'
+                        : '${isIncome ? '+' : '−'}${VnFormat.vnd(tx.amount)} ₫',
                     style: p.textStyle(
                       size: 14,
                       weight: FontWeight.w700,
-                      color: tx.type == TransactionType.income
+                      color: isIncome
                           ? p.pos
-                          : p.text,
+                          : (isTransfer ? const Color(0xFF0EA5E9) : p.text),
                       tabular: true,
                     ),
                   ),

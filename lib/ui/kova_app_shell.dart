@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../data/services/kova_native_service.dart';
 import '../domain/models/finance_models.dart';
+import '../domain/use_cases/bank_sms_parser.dart';
 import '../domain/utils/vn_format.dart';
 import 'core/state/kova_view_model.dart';
 import 'core/theme/kova_theme.dart';
@@ -11,11 +14,13 @@ import 'core/widgets/kova_brand_logo.dart';
 import 'core/widgets/kova_micro_widgets.dart';
 import 'core/widgets/liquid_glass_dock.dart';
 import 'features/add_transaction/views/add_transaction_sheet.dart';
+import 'features/add_transaction/views/voice_receipt_sheets.dart';
 import 'features/auth/views/splash_lock_overlay.dart';
 import 'features/home/views/home_tab_view.dart';
 import 'features/home/views/kova_modal_sheets.dart';
 import 'features/plan/views/plan_tab_view.dart';
 import 'features/settings/views/settings_sheet.dart';
+import 'features/stats/views/monthly_recap_sheet.dart';
 import 'features/stats/views/stats_tab_view.dart';
 import 'features/wallets/views/wallets_tab_view.dart';
 
@@ -29,6 +34,11 @@ enum _ActiveModalType {
   addWallet,
   editWallet,
   addRecurring,
+  addDebt,
+  debtDetail,
+  createCategory,
+  filter,
+  monthlyRecap,
   monthPicker,
   settings,
 }
@@ -49,6 +59,10 @@ class _KovaAppShellState extends State<KovaAppShell>
   final ScrollController _walletsScroll = ScrollController();
   final ScrollController _planScroll = ScrollController();
 
+  StreamSubscription<IncomingNativeIntent>? _intentSub;
+  IncomingNativeIntent? _pendingIntent;
+  DateTime? _backgroundedAt;
+
   bool _showStickyBalance = false;
   bool _dockMinimized = false;
   double _lastScrollOffset = 0;
@@ -57,11 +71,18 @@ class _KovaAppShellState extends State<KovaAppShell>
   TransactionType _addType = TransactionType.expense;
   String _addWalletId = '';
   bool _addFocusSmart = false;
+  bool _addOpenVoice = false;
+  int? _addPrefillAmount;
+  String? _addPrefillTitle;
+  String? _addPrefillCatKey;
   FinanceTransaction? _detailTx;
   FinanceTransaction? _contextTx;
   SavingGoal? _activeGoal;
   WalletAccount? _transferFromWallet;
+  String? _transferToWalletId;
+  int? _transferInitialAmount;
   WalletAccount? _editingWallet;
+  DebtRecord? _activeDebt;
 
   bool _backgroundShieldActive = false;
 
@@ -73,10 +94,24 @@ class _KovaAppShellState extends State<KovaAppShell>
     _statsScroll.addListener(() => _onScroll(_statsScroll, isHome: false));
     _walletsScroll.addListener(() => _onScroll(_walletsScroll, isHome: false));
     _planScroll.addListener(() => _onScroll(_planScroll, isHome: false));
+
+    widget.viewModel.nativeService.attachHandler();
+    _intentSub = widget.viewModel.nativeService.intentStream.listen(
+      _onNativeIntent,
+    );
+    _consumeColdLaunchIntent();
+  }
+
+  Future<void> _consumeColdLaunchIntent() async {
+    final initial = await widget.viewModel.nativeService.consumeInitialIntent();
+    if (initial != null && mounted) {
+      _onNativeIntent(initial);
+    }
   }
 
   @override
   void dispose() {
+    _intentSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _homeScroll.dispose();
     _statsScroll.dispose();
@@ -87,7 +122,8 @@ class _KovaAppShellState extends State<KovaAppShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final enabled = widget.viewModel.settings.privacyBlurOnBackground;
+    final vm = widget.viewModel;
+    final enabled = vm.settings.privacyBlurOnBackground;
     final shouldShield =
         enabled &&
         (state == AppLifecycleState.inactive ||
@@ -96,6 +132,145 @@ class _KovaAppShellState extends State<KovaAppShell>
     if (shouldShield != _backgroundShieldActive) {
       setState(() => _backgroundShieldActive = shouldShield);
     }
+
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      _backgroundedAt ??= DateTime.now();
+    } else if (state == AppLifecycleState.resumed) {
+      final pausedAt = _backgroundedAt;
+      _backgroundedAt = null;
+      final autoLockSec = vm.settings.autoLockSeconds;
+      if (!vm.isLocked && autoLockSec > 0 && pausedAt != null) {
+        final elapsed = DateTime.now().difference(pausedAt).inSeconds;
+        if (autoLockSec <= 1 || elapsed >= autoLockSec) {
+          vm.lockVault(replaySplash: false);
+          return;
+        }
+      }
+      if (!vm.isLocked) {
+        unawaited(_checkClipboardForSms());
+      }
+    }
+  }
+
+  Future<void> _checkClipboardForSms() async {
+    if (!widget.viewModel.settings.clipboardAutoDetect) return;
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      if (mounted) {
+        widget.viewModel.checkClipboardTextForBankSms(data?.text);
+      }
+    } catch (_) {
+      // Ignore clipboard access denials on web/headless tests
+    }
+  }
+
+  void _onNativeIntent(IncomingNativeIntent intent) {
+    if (widget.viewModel.isLocked) {
+      _pendingIntent = intent;
+      return;
+    }
+    _executeIntent(intent);
+  }
+
+  void _handleUnlocked() {
+    widget.viewModel.unlockVault();
+    final queued = _pendingIntent;
+    _pendingIntent = null;
+    if (queued != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _executeIntent(queued);
+      });
+    } else {
+      unawaited(_checkClipboardForSms());
+    }
+  }
+
+  void _executeIntent(IncomingNativeIntent intent) {
+    final vm = widget.viewModel;
+    if (intent.kind == 'quick_action') {
+      switch (intent.actionType) {
+        case 'com.kova.action.expense':
+          _openAdd(type: TransactionType.expense);
+        case 'com.kova.action.income':
+          _openAdd(type: TransactionType.income);
+        case 'com.kova.action.quick':
+          _openAdd(type: TransactionType.expense, focusSmart: true);
+        case 'com.kova.action.transfer':
+          _openTransferFromHome();
+      }
+      return;
+    }
+
+    final rawUrl = intent.url;
+    if (rawUrl == null || rawUrl.isEmpty) return;
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || uri.scheme.toLowerCase() != 'kova') return;
+
+    final host = uri.host.toLowerCase();
+    switch (host) {
+      case 'expense':
+        _openAdd(type: TransactionType.expense);
+      case 'income':
+        _openAdd(type: TransactionType.income);
+      case 'quick':
+        _openAdd(type: TransactionType.expense, focusSmart: true);
+      case 'voice':
+        _openAdd(type: TransactionType.expense, openVoice: true);
+      case 'transfer':
+        _openTransferFromHome();
+      case 'add':
+        final text = uri.queryParameters['text'] ?? '';
+        final auto = uri.queryParameters['auto'] == '1';
+        if (text.trim().isEmpty) {
+          _openAdd(type: TransactionType.expense, focusSmart: true);
+          return;
+        }
+        final parsed = vm.parser.parse(
+          text,
+          availableWallets: vm.wallets,
+          customCategories: vm.customCategories,
+        );
+        if (auto && parsed.amount > 0) {
+          unawaited(_autoLogShortcutTx(parsed));
+        } else {
+          _openAdd(
+            type: parsed.type,
+            walletId: parsed.walletId,
+            prefillAmount: parsed.amount > 0 ? parsed.amount : null,
+            prefillTitle: parsed.note,
+            prefillCatKey: parsed.customCategoryId ?? parsed.categoryId.name,
+          );
+        }
+    }
+  }
+
+  Future<void> _autoLogShortcutTx(dynamic parsed) async {
+    final vm = widget.viewModel;
+    var walletId = parsed.walletId as String?;
+    if (walletId == null || vm.walletById(walletId) == null) {
+      if (vm.wallets.isNotEmpty) {
+        walletId = vm.wallets.first.id;
+      } else {
+        final created = await vm.addWallet(
+          name: 'Tiền mặt',
+          label: 'Ví cá nhân',
+          initialBalance: 0,
+          network: CardNetwork.ewallet,
+          colorValue: 0xFFD97706,
+          gradientColors: const [0xFFD97706, 0xFF92400E],
+        );
+        walletId = created.id;
+      }
+    }
+    await vm.addTransaction(
+      amount: parsed.amount as int,
+      type: parsed.type as TransactionType,
+      categoryId: parsed.categoryId as CategoryId,
+      customCategoryId: parsed.customCategoryId as String?,
+      walletId: walletId,
+      title: parsed.note as String,
+    );
   }
 
   void _onScroll(ScrollController ctrl, {required bool isHome}) {
@@ -125,15 +300,33 @@ class _KovaAppShellState extends State<KovaAppShell>
   void _openAdd({
     TransactionType type = TransactionType.expense,
     bool focusSmart = false,
+    bool openVoice = false,
     String? walletId,
+    int? prefillAmount,
+    String? prefillTitle,
+    String? prefillCatKey,
   }) {
     setState(() {
       _addType = type;
       _addFocusSmart = focusSmart;
+      _addOpenVoice = openVoice;
+      _addPrefillAmount = prefillAmount;
+      _addPrefillTitle = prefillTitle;
+      _addPrefillCatKey = prefillCatKey;
       _addWalletId =
           walletId ?? (widget.viewModel.wallets.firstOrNull?.id ?? '');
       _modal = _ActiveModalType.add;
     });
+  }
+
+  void _openSmsInAdd(DetectedBankSms sms) {
+    _openAdd(
+      type: sms.type,
+      walletId: sms.matchedWalletId,
+      prefillAmount: sms.amount,
+      prefillTitle: sms.title,
+      prefillCatKey: sms.categoryId.name,
+    );
   }
 
   void _openTransferFromHome() {
@@ -147,6 +340,26 @@ class _KovaAppShellState extends State<KovaAppShell>
     }
     setState(() {
       _transferFromWallet = wallets.first;
+      _transferToWalletId = null;
+      _transferInitialAmount = null;
+      _modal = _ActiveModalType.transfer;
+    });
+  }
+
+  void _openPayCreditCard(WalletAccount creditCard) {
+    final source = widget.viewModel.wallets
+        .where((w) => w.id != creditCard.id)
+        .firstOrNull;
+    if (source == null) {
+      widget.viewModel.showToast('Cần thêm ít nhất 1 ví nguồn để trả nợ thẻ');
+      return;
+    }
+    setState(() {
+      _transferFromWallet = source;
+      _transferToWalletId = creditCard.id;
+      _transferInitialAmount = creditCard.creditDebt > 0
+          ? creditCard.creditDebt
+          : 500000;
       _modal = _ActiveModalType.transfer;
     });
   }
@@ -246,7 +459,6 @@ class _KovaAppShellState extends State<KovaAppShell>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          // Main App Stage (ALWAYS 100% full-bleed — zero shrink, zero black border!)
           DecoratedBox(
             decoration: BoxDecoration(
               color: p.bg,
@@ -260,7 +472,6 @@ class _KovaAppShellState extends State<KovaAppShell>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // Keep all 4 tabs alive in IndexedStack for 120fps instant tab switch
                 IndexedStack(
                   index: vm.activeTab,
                   children: [
@@ -275,6 +486,12 @@ class _KovaAppShellState extends State<KovaAppShell>
                           setState(() => _modal = _ActiveModalType.addWallet),
                       onOpenSettings: () =>
                           setState(() => _modal = _ActiveModalType.settings),
+                      onOpenFilterSheet: () =>
+                          setState(() => _modal = _ActiveModalType.filter),
+                      onOpenMonthlyRecap: () => setState(
+                        () => _modal = _ActiveModalType.monthlyRecap,
+                      ),
+                      onOpenSmsInAddSheet: _openSmsInAdd,
                       onOpenTransactionDetail: (tx) => setState(() {
                         _detailTx = tx;
                         _modal = _ActiveModalType.detail;
@@ -285,6 +502,9 @@ class _KovaAppShellState extends State<KovaAppShell>
                     StatsTabView(
                       viewModel: vm,
                       scrollController: _statsScroll,
+                      onOpenMonthlyRecap: () => setState(
+                        () => _modal = _ActiveModalType.monthlyRecap,
+                      ),
                     ),
                     WalletsTabView(
                       viewModel: vm,
@@ -295,8 +515,11 @@ class _KovaAppShellState extends State<KovaAppShell>
                       ),
                       onOpenTransferSheet: (wallet) => setState(() {
                         _transferFromWallet = wallet;
+                        _transferToWalletId = null;
+                        _transferInitialAmount = null;
                         _modal = _ActiveModalType.transfer;
                       }),
+                      onOpenPayCreditCard: _openPayCreditCard,
                       onOpenAddWalletSheet: () =>
                           setState(() => _modal = _ActiveModalType.addWallet),
                       onOpenEditWalletSheet: (wallet) => setState(() {
@@ -320,6 +543,12 @@ class _KovaAppShellState extends State<KovaAppShell>
                       }),
                       onCreateGoal: () =>
                           setState(() => _modal = _ActiveModalType.createGoal),
+                      onAddDebt: () =>
+                          setState(() => _modal = _ActiveModalType.addDebt),
+                      onTapDebt: (debt) => setState(() {
+                        _activeDebt = debt;
+                        _modal = _ActiveModalType.debtDetail;
+                      }),
                     ),
                   ],
                 ),
@@ -395,7 +624,7 @@ class _KovaAppShellState extends State<KovaAppShell>
                   ),
                 ),
 
-                // Borderless Floating Liquid Glass Bottom Dock
+                // Borderless Floating Liquid Glass Bottom Dock (+ Long-Press Voice!)
                 Positioned(
                   left: 0,
                   right: 0,
@@ -412,6 +641,8 @@ class _KovaAppShellState extends State<KovaAppShell>
                       vm.setActiveTab(idx);
                     },
                     onTapAdd: () => _openAdd(type: TransactionType.expense),
+                    onLongPressAdd: () =>
+                        _openAdd(type: TransactionType.expense, openVoice: true),
                   ),
                 ),
               ],
@@ -501,7 +732,7 @@ class _KovaAppShellState extends State<KovaAppShell>
               child: SplashLockOverlay(
                 viewModel: vm,
                 replayToken: vm.splashReplayToken,
-                onUnlocked: vm.unlockVault,
+                onUnlocked: _handleUnlocked,
               ),
             ),
 
@@ -544,8 +775,14 @@ class _KovaAppShellState extends State<KovaAppShell>
         initialType: _addType,
         initialWalletId: _addWalletId,
         focusSmartOnOpen: _addFocusSmart,
+        openVoiceOnStart: _addOpenVoice,
+        initialAmount: _addPrefillAmount,
+        initialTitle: _addPrefillTitle,
+        initialCategoryKey: _addPrefillCatKey,
         onRequestAddWallet: () =>
             setState(() => _modal = _ActiveModalType.addWallet),
+        onRequestCreateCategory: () =>
+            setState(() => _modal = _ActiveModalType.createCategory),
         onDismissed: _closeModal,
       ),
       _ActiveModalType.detail when _detailTx != null => TransactionDetailSheet(
@@ -558,61 +795,144 @@ class _KovaAppShellState extends State<KovaAppShell>
         wallets: vm.wallets,
         onTopUp: (amt, fromId) =>
             vm.topUpSavingGoal(_activeGoal!.id, amt, fromWalletId: fromId),
+        onWithdraw: (amt, toId) =>
+            vm.withdrawFromSavingGoal(_activeGoal!.id, amt, toWalletId: toId),
+        onUpdate: (name, sub, target, color, deadline, clearDeadline) =>
+            vm.updateSavingGoal(
+              goalId: _activeGoal!.id,
+              name: name,
+              subtitle: sub,
+              targetAmount: target,
+              colorValue: color,
+              deadline: deadline,
+              clearDeadline: clearDeadline,
+            ),
         onDelete: () => vm.deleteSavingGoal(_activeGoal!.id),
         onClose: _closeModal,
       ),
       _ActiveModalType.createGoal => CreateGoalSheet(
-        onCreate: (name, sub, target, color) => vm.createSavingGoal(
+        onCreate: (name, sub, target, color, deadline) => vm.createSavingGoal(
           name: name,
           subtitle: sub,
           targetAmount: target,
           colorValue: color,
+          deadline: deadline,
         ),
         onClose: _closeModal,
       ),
       _ActiveModalType.transfer when _transferFromWallet != null =>
         WalletTransferSheet(
           initialFromWallet: _transferFromWallet!,
+          initialToWalletId: _transferToWalletId,
+          initialAmount: _transferInitialAmount,
           wallets: vm.wallets,
-          onTransfer: (fromId, toId, amt) => vm.transferBetweenWallets(
+          onTransfer: (fromId, toId, amt, note) => vm.transferBetweenWallets(
             fromWalletId: fromId,
             toWalletId: toId,
             amount: amt,
+            note: note,
           ),
           onClose: _closeModal,
         ),
       _ActiveModalType.addWallet => AddWalletSheet(
-        onCreate: (name, label, bal, net, color, grad, limit) => vm.addWallet(
-          name: name,
-          label: label,
-          initialBalance: bal,
-          network: net,
-          colorValue: color,
-          gradientColors: grad,
-          creditLimit: limit,
-        ),
+        onCreate: (name, label, bal, net, color, grad, limit, stmt, due) =>
+            vm.addWallet(
+              name: name,
+              label: label,
+              initialBalance: bal,
+              network: net,
+              colorValue: color,
+              gradientColors: grad,
+              creditLimit: limit,
+              statementDay: stmt,
+              paymentDueDay: due,
+            ),
         onClose: _closeModal,
       ),
       _ActiveModalType.editWallet when _editingWallet != null =>
         EditWalletSheet(
           wallet: _editingWallet!,
-          onSave: (name, label, bal) => vm.updateWallet(
+          onSave: (name, label, bal, limit, stmt, due) => vm.updateWallet(
             walletId: _editingWallet!.id,
             name: name,
             label: label,
             balance: bal,
+            creditLimit: limit,
+            statementDay: stmt,
+            paymentDueDay: due,
           ),
           onDelete: () => vm.deleteWallet(_editingWallet!.id),
           onClose: _closeModal,
         ),
       _ActiveModalType.addRecurring => AddRecurringBillSheet(
         wallets: vm.wallets,
-        onCreate: (name, amt, due, badge) => vm.addRecurringBill(
-          name: name,
-          amount: amt,
-          dueDateLabel: due,
-          walletBadge: badge,
+        onCreate: (name, amt, dueDay, walletId, badge, remindDays) =>
+            vm.addRecurringBill(
+              name: name,
+              amount: amt,
+              dueDateLabel: '',
+              walletBadge: badge,
+              dueDay: dueDay,
+              walletId: walletId,
+              remindDaysBefore: remindDays,
+            ),
+        onClose: _closeModal,
+      ),
+      _ActiveModalType.addDebt => AddDebtSheet(
+        wallets: vm.wallets,
+        onCreate:
+            ({
+              required personName,
+              required amount,
+              required direction,
+              walletId,
+              required note,
+              dueDate,
+              required adjustWallet,
+            }) => vm.addDebt(
+              personName: personName,
+              amount: amount,
+              direction: direction,
+              walletId: walletId,
+              note: note,
+              dueDate: dueDate,
+              adjustWalletBalance: adjustWallet,
+            ),
+        onClose: _closeModal,
+      ),
+      _ActiveModalType.debtDetail when _activeDebt != null => DebtDetailSheet(
+        debt: _activeDebt!,
+        wallets: vm.wallets,
+        onPayPartial: (amt, walletId, adjust) => vm.recordDebtPayment(
+          _activeDebt!.id,
+          amt,
+          walletId: walletId,
+          adjustWalletBalance: adjust,
         ),
+        onSettle: (walletId, adjust) => vm.settleDebt(
+          _activeDebt!.id,
+          walletId: walletId,
+          adjustWalletBalance: adjust,
+        ),
+        onDelete: () => vm.deleteDebt(_activeDebt!.id),
+        onClose: _closeModal,
+      ),
+      _ActiveModalType.createCategory => CreateCategorySheet(
+        initialIsIncome: _addType == TransactionType.income,
+        onCreate: (name, iconKey, colorValue, isIncome) => vm.addCustomCategory(
+          name: name,
+          iconKey: iconKey,
+          colorValue: colorValue,
+          isIncome: isIncome,
+        ),
+        onClose: () => setState(() => _modal = _ActiveModalType.add),
+      ),
+      _ActiveModalType.filter => AdvancedFilterSheet(
+        viewModel: vm,
+        onClose: _closeModal,
+      ),
+      _ActiveModalType.monthlyRecap => MonthlyRecapSheet(
+        viewModel: vm,
         onClose: _closeModal,
       ),
       _ActiveModalType.monthPicker => MonthPickerSheet(

@@ -11,11 +11,13 @@ class ParsedQuickInput {
     required this.note,
     required this.brandLogo,
     required this.brandColorValue,
+    this.customCategoryId,
   });
 
   final int amount;
   final TransactionType type;
   final CategoryId categoryId;
+  final String? customCategoryId;
   final String? walletId;
   final String note;
   final String brandLogo;
@@ -30,20 +32,32 @@ class DetectedBrand {
   final int colorValue;
 }
 
-/// 100% offline Vietnamese natural-language expense/income parser.
+/// 100% offline Vietnamese natural-language & spoken-voice expense/income parser.
 class VietnameseQuickParser {
   const VietnameseQuickParser();
 
+  static final RegExp _trHalfRegex = RegExp(
+    r'(\d+)\s*(?:tr|triệu|củ)\s*rưỡi\b',
+    caseSensitive: false,
+  );
   static final RegExp _trSubRegex = RegExp(
-    r'(\d+)\s*(?:tr|triệu)\s*(\d{1,3})\b',
+    r'(\d+)\s*(?:tr|triệu|củ)\s*(\d{1,3})\b',
     caseSensitive: false,
   );
   static final RegExp _trRegex = RegExp(
-    r'(\d+(?:[.,]\d+)?)\s*(?:tr|triệu)\b',
+    r'(\d+(?:[.,]\d+)?)\s*(?:tr|triệu|củ)\b',
     caseSensitive: false,
   );
   static final RegExp _kRegex = RegExp(
-    r'(\d+(?:[.,]\d+)?)\s*k\b',
+    r'(\d+(?:[.,]\d+)?)\s*(?:k|nghìn|ngàn)\b',
+    caseSensitive: false,
+  );
+  static final RegExp _litRegex = RegExp(
+    r'(\d+(?:[.,]\d+)?)\s*lít\b',
+    caseSensitive: false,
+  );
+  static final RegExp _formattedNumRegex = RegExp(
+    r'\b(\d{1,3}(?:[.,]\d{3})+)\s*(?:đ|vnd|vnđ|đồng)?\b',
     caseSensitive: false,
   );
   static final RegExp _plainNumRegex = RegExp(r'(\d{4,})');
@@ -51,16 +65,23 @@ class VietnameseQuickParser {
   ParsedQuickInput parse(
     String raw, {
     List<WalletAccount> availableWallets = const [],
+    List<CustomCategory> customCategories = const [],
   }) {
     final lower = raw.toLowerCase().trim();
     var amount = 0;
 
+    final trHalf = _trHalfRegex.firstMatch(lower);
     final trSub = _trSubRegex.firstMatch(lower);
     final tr = _trRegex.firstMatch(lower);
     final km = _kRegex.firstMatch(lower);
+    final lit = _litRegex.firstMatch(lower);
+    final formatted = _formattedNumRegex.firstMatch(lower);
     final plain = _plainNumRegex.firstMatch(lower);
 
-    if (trSub != null) {
+    if (trHalf != null) {
+      final millions = int.tryParse(trHalf.group(1)!) ?? 0;
+      amount = millions * 1000000 + 500000;
+    } else if (trSub != null) {
       final millions = int.tryParse(trSub.group(1)!) ?? 0;
       final subRaw = trSub.group(2)!;
       final padded = subRaw.padRight(3, '0');
@@ -72,28 +93,61 @@ class VietnameseQuickParser {
     } else if (km != null) {
       final parsed = double.tryParse(km.group(1)!.replaceAll(',', '.')) ?? 0;
       amount = (parsed * 1000).round();
+    } else if (lit != null) {
+      final parsed = double.tryParse(lit.group(1)!.replaceAll(',', '.')) ?? 0;
+      amount = (parsed * 100000).round();
+    } else if (formatted != null) {
+      amount =
+          int.tryParse(formatted.group(1)!.replaceAll(RegExp(r'[.,]'), '')) ??
+          0;
     } else if (plain != null) {
       amount = int.tryParse(plain.group(1)!) ?? 0;
     }
 
     late final TransactionType type;
-    late final CategoryId category;
+    CategoryId category = CategoryId.food;
+    String? matchedCustomCatId;
 
-    if (RegExp(r'lương|thưởng|hoàn tiền|bán|cổ tức|\+').hasMatch(lower)) {
-      type = TransactionType.income;
-      category = CategoryId.income;
-    } else {
-      type = TransactionType.expense;
-      if (RegExp(r'grab|be\b|xanh sm|xăng|xe|taxi|gửi xe|petrol').hasMatch(lower)) {
-        category = CategoryId.transport;
-      } else if (RegExp(r'mua|áo|quần|uniqlo|giày|shopee|lazada|tiki|apple store').hasMatch(lower)) {
-        category = CategoryId.shopping;
-      } else if (RegExp(r'điện|nước|wifi|nhà|evn|icloud|internet|4g|cước|chatgpt|claude').hasMatch(lower)) {
-        category = CategoryId.bills;
-      } else if (RegExp(r'phim|cgv|spotify|netflix|youtube|game|nhạc|du lịch|karaoke|steam').hasMatch(lower)) {
-        category = CategoryId.fun;
+    // Check custom categories by name first
+    for (final cc in customCategories) {
+      final cname = cc.name.toLowerCase().trim();
+      if (cname.length >= 2 && lower.contains(cname)) {
+        matchedCustomCatId = cc.id;
+        type = cc.isIncome ? TransactionType.income : TransactionType.expense;
+        category = cc.isIncome ? CategoryId.income : CategoryId.other;
+        break;
+      }
+    }
+
+    if (matchedCustomCatId == null) {
+      if (RegExp(r'lương|thưởng|hoàn tiền|bán|cổ tức|nhận tiền|\+').hasMatch(lower)) {
+        type = TransactionType.income;
+        category = CategoryId.income;
       } else {
-        category = CategoryId.food;
+        type = TransactionType.expense;
+        if (RegExp(r'grab|be\b|xanh sm|xăng|xe|taxi|gửi xe|petrol|vé máy bay').hasMatch(lower)) {
+          category = CategoryId.transport;
+        } else if (RegExp(r'thuốc|khám|bệnh viện|nha khoa|gym|thể thao|sức khỏe|sức khoẻ|vitamin').hasMatch(lower)) {
+          category = CategoryId.health;
+        } else if (RegExp(r'thuê nhà|tiền nhà|nội thất|sửa nhà|chung cư|phí quản lý').hasMatch(lower)) {
+          category = CategoryId.housing;
+        } else if (RegExp(r'học phí|sách|khóa học|khoá học|udemy|coursera|tiếng anh|học tập').hasMatch(lower)) {
+          category = CategoryId.education;
+        } else if (RegExp(r'bố mẹ|gia đình|ba mẹ|gửi về nhà|biếu|con cái').hasMatch(lower)) {
+          category = CategoryId.family;
+        } else if (RegExp(r'chứng khoán|cổ phiếu|vàng|quỹ mở|đầu tư|crypto|bitcoin|tiết kiệm').hasMatch(lower)) {
+          category = CategoryId.invest;
+        } else if (RegExp(r'quà|sinh nhật|cưới|mừng|tặng|hoa tươi').hasMatch(lower)) {
+          category = CategoryId.gift;
+        } else if (RegExp(r'mua|áo|quần|uniqlo|giày|shopee|lazada|tiki|apple store').hasMatch(lower)) {
+          category = CategoryId.shopping;
+        } else if (RegExp(r'điện|nước|wifi|evn|icloud|internet|4g|cước|chatgpt|claude|hóa đơn').hasMatch(lower)) {
+          category = CategoryId.bills;
+        } else if (RegExp(r'phim|cgv|spotify|netflix|youtube|game|nhạc|du lịch|karaoke|steam').hasMatch(lower)) {
+          category = CategoryId.fun;
+        } else {
+          category = CategoryId.food;
+        }
       }
     }
 
@@ -123,15 +177,32 @@ class VietnameseQuickParser {
 
     var note = raw
         .replaceAll(
-          RegExp(r'[+-]?\d+\s*(?:tr|triệu)\s*\d{1,3}\b', caseSensitive: false),
+          RegExp(r'[+-]?\d+\s*(?:tr|triệu|củ)\s*rưỡi\b', caseSensitive: false),
           '',
         )
         .replaceAll(
-          RegExp(r'[+-]?\d+(?:[.,]\d+)?\s*(?:tr|triệu|k|đ|vnd)?\b', caseSensitive: false),
+          RegExp(r'[+-]?\d+\s*(?:tr|triệu|củ)\s*\d{1,3}\b', caseSensitive: false),
           '',
         )
         .replaceAll(
-          RegExp(r'\b(momo|vib|vcb|vietcombank|techcombank|tcb|mbbank|tpbank|zalopay|cash|tiền mặt)\b', caseSensitive: false),
+          RegExp(
+            r'[+-]?\d{1,3}(?:[.,]\d{3})+\s*(?:đ|vnd|vnđ|đồng)?\b',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .replaceAll(
+          RegExp(
+            r'[+-]?\d+(?:[.,]\d+)?\s*(?:tr|triệu|củ|k|nghìn|ngàn|lít|đ|vnd|vnđ|đồng)?\b',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .replaceAll(
+          RegExp(
+            r'\b(momo|vib|vcb|vietcombank|techcombank|tcb|mbbank|tpbank|vpbank|acb|bidv|zalopay|cash|tiền mặt|bằng)\b',
+            caseSensitive: false,
+          ),
           '',
         )
         .replaceAll(RegExp(r'\s+'), ' ')
@@ -141,12 +212,18 @@ class VietnameseQuickParser {
       note = note[0].toUpperCase() + note.substring(1);
     }
 
-    final brand = detectBrand(note.isEmpty ? raw : note, category);
+    final customCat = matchedCustomCatId == null
+        ? null
+        : customCategories.where((c) => c.id == matchedCustomCatId).firstOrNull;
+    final brand = customCat != null
+        ? DetectedBrand(logoKey: customCat.iconKey, colorValue: customCat.colorValue)
+        : detectBrand(note.isEmpty ? raw : note, category);
 
     return ParsedQuickInput(
       amount: amount,
       type: type,
       categoryId: category,
+      customCategoryId: matchedCustomCatId,
       walletId: walletId,
       note: note,
       brandLogo: brand.logoKey,
@@ -189,7 +266,7 @@ class VietnameseQuickParser {
     if (lower.contains('starbucks')) {
       return const DetectedBrand(logoKey: 'starbucks', colorValue: 0xFF00704A);
     }
-    if (RegExp(r'highlands|phúc long|cà phê|cafe|coffee').hasMatch(lower)) {
+    if (RegExp(r'highlands|phúc long|cà phê|cafe|coffee|the coffee house').hasMatch(lower)) {
       return const DetectedBrand(logoKey: 'highlands', colorValue: 0xFFB22830);
     }
     if (RegExp(r'cgv|lotte cinema|galaxy|phim').hasMatch(lower)) {
@@ -209,6 +286,18 @@ class VietnameseQuickParser {
     }
     if (RegExp(r'techcombank|\btcb\b').hasMatch(lower)) {
       return const DetectedBrand(logoKey: 'tcb', colorValue: 0xFFE11D48);
+    }
+    if (RegExp(r'mb bank|mbbank|\bmb\b').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'mb', colorValue: 0xFF1D4ED8);
+    }
+    if (RegExp(r'\bacb\b').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'acb', colorValue: 0xFF0284C7);
+    }
+    if (RegExp(r'tpbank|\btpb\b').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'tpbank', colorValue: 0xFF7C3AED);
+    }
+    if (RegExp(r'vpbank|\bvpb\b').hasMatch(lower)) {
+      return const DetectedBrand(logoKey: 'vpbank', colorValue: 0xFF15803D);
     }
     if (RegExp(r'điện|evn|wifi|internet|fpt|viettel').hasMatch(lower)) {
       return const DetectedBrand(logoKey: 'evn', colorValue: 0xFF1D4ED8);

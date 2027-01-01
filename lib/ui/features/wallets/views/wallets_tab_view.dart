@@ -16,6 +16,7 @@ class WalletsTabView extends StatefulWidget {
     required this.scrollController,
     required this.onQuickAddForWallet,
     required this.onOpenTransferSheet,
+    required this.onOpenPayCreditCard,
     required this.onOpenAddWalletSheet,
     required this.onOpenEditWalletSheet,
     required this.onOpenAddRecurringSheet,
@@ -26,6 +27,7 @@ class WalletsTabView extends StatefulWidget {
   final ScrollController scrollController;
   final ValueChanged<String> onQuickAddForWallet;
   final ValueChanged<WalletAccount> onOpenTransferSheet;
+  final ValueChanged<WalletAccount> onOpenPayCreditCard;
   final VoidCallback onOpenAddWalletSheet;
   final ValueChanged<WalletAccount> onOpenEditWalletSheet;
   final VoidCallback onOpenAddRecurringSheet;
@@ -43,6 +45,7 @@ class _WalletsTabViewState extends State<WalletsTabView> {
     final p = KovaThemeScope.of(context);
     final vm = widget.viewModel;
     final deck = vm.wallets;
+    final hasCredit = deck.any((w) => w.isCreditCard);
 
     return ListView(
       controller: widget.scrollController,
@@ -104,6 +107,80 @@ class _WalletsTabViewState extends State<WalletsTabView> {
           ],
         ),
 
+        // Clear Cash vs Credit Card Debt Separation Strip
+        if (hasCredit) ...[
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: KovaSurfaceCard(
+                  radius: 20,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tiền mặt & Ngân hàng',
+                        style: p.textStyle(size: 11.5, color: p.muted),
+                      ),
+                      const SizedBox(height: 3),
+                      PrivacyBlurMorph(
+                        isPrivate: vm.isPrivate,
+                        child: Text(
+                          '${VnFormat.shortVnd(vm.availableCashBalance)} ₫',
+                          style: p.textStyle(
+                            size: 15,
+                            weight: FontWeight.w700,
+                            color: p.pos,
+                            tabular: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: KovaSurfaceCard(
+                  radius: 20,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Dư nợ thẻ tín dụng',
+                        style: p.textStyle(size: 11.5, color: p.muted),
+                      ),
+                      const SizedBox(height: 3),
+                      PrivacyBlurMorph(
+                        isPrivate: vm.isPrivate,
+                        child: Text(
+                          vm.totalCreditDebt > 0
+                              ? '−${VnFormat.shortVnd(vm.totalCreditDebt)} ₫'
+                              : '0 ₫',
+                          style: p.textStyle(
+                            size: 15,
+                            weight: FontWeight.w700,
+                            color: vm.totalCreditDebt > 0 ? p.neg : p.text,
+                            tabular: true,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+
         const SizedBox(height: 18),
 
         if (deck.isEmpty)
@@ -114,7 +191,7 @@ class _WalletsTabViewState extends State<WalletsTabView> {
 
         const SizedBox(height: 18),
 
-        // Recurring Bills Card with Add & Delete support
+        // Recurring Bills Card with 1-Tap Pay, Add & Delete
         KovaSurfaceCard(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -187,32 +264,70 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                             const SizedBox(height: 2),
                             Text(
                               '${vm.recurringBills[i].dueDateLabel} · ${vm.recurringBills[i].walletBadge}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: p.textStyle(size: 12, color: p.muted),
                             ),
                           ],
                         ),
                       ),
-                      Text(
-                        '${VnFormat.vnd(vm.recurringBills[i].amount)} ₫',
-                        style: p.textStyle(
-                          size: 14,
-                          weight: FontWeight.w700,
-                          tabular: true,
-                        ),
-                      ),
                       const SizedBox(width: 6),
-                      GestureDetector(
-                        onTap: () => vm.deleteRecurringBill(
-                          vm.recurringBills[i].id,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
-                          child: Icon(
-                            CupertinoIcons.minus_circle,
-                            size: 17,
-                            color: p.muted.withValues(alpha: 0.7),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '${VnFormat.shortVnd(vm.recurringBills[i].amount)} ₫',
+                            style: p.textStyle(
+                              size: 13.5,
+                              weight: FontWeight.w700,
+                              tabular: true,
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              GestureDetector(
+                                onTap: () {
+                                  HapticFeedback.mediumImpact();
+                                  vm.payRecurringBill(vm.recurringBills[i].id);
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: p.accentSoft,
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Text(
+                                    'Thanh toán',
+                                    style: p.textStyle(
+                                      size: 11,
+                                      weight: FontWeight.w700,
+                                      color: p.accent,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              GestureDetector(
+                                onTap: () => vm.deleteRecurringBill(
+                                  vm.recurringBills[i].id,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(2),
+                                  child: Icon(
+                                    CupertinoIcons.minus_circle,
+                                    size: 16,
+                                    color: p.muted.withValues(alpha: 0.7),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -299,13 +414,13 @@ class _WalletsTabViewState extends State<WalletsTabView> {
     ];
     final front = deck[activeIdx];
     final cardTxs = vm.monthTransactions
-        .where((t) => t.walletId == front.id)
+        .where((t) => t.walletId == front.id || t.toWalletId == front.id)
         .take(5)
         .toList();
 
     return Column(
       children: [
-        // Unclipped Apple Wallet Stacked Card Deck supporting ANY number of cards
+        // Unclipped Apple Wallet Stacked Card Deck
         SizedBox(
           height: (deck.length - 1) * 52.0 + 202.0,
           child: Stack(
@@ -327,7 +442,7 @@ class _WalletsTabViewState extends State<WalletsTabView> {
 
         const SizedBox(height: 14),
 
-        if (front.creditLimit != null && front.creditLimit! > 0) ...[
+        if (front.isCreditCard) ...[
           KovaSurfaceCard(
             radius: 22,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -338,7 +453,9 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                   children: [
                     Expanded(
                       child: Text(
-                        '${front.statementNote ?? 'Hạn mức'} · ${VnFormat.shortVnd(front.creditLimit!)}',
+                        'Hạn mức ${VnFormat.shortVnd(front.creditLimit!)}'
+                        '${front.statementDay != null ? ' · Sao kê ngày ${front.statementDay}' : ''}'
+                        '${front.paymentDueDay != null ? ' · Hạn TT ${front.paymentDueDay}' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: p.textStyle(
@@ -350,10 +467,11 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '${((front.balance.abs() / front.creditLimit!) * 100).round()}% đã dùng',
+                      '${(front.creditUtilization * 100).round()}% đã dùng',
                       style: p.textStyle(
                         size: 12,
                         weight: FontWeight.w600,
+                        color: front.creditUtilization >= 0.8 ? p.neg : p.text,
                         tabular: true,
                       ),
                     ),
@@ -363,15 +481,50 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(999),
                   child: LinearProgressIndicator(
-                    value: (front.balance.abs() / front.creditLimit!).clamp(
-                      0.0,
-                      1.0,
-                    ),
+                    value: front.creditUtilization,
                     minHeight: 6,
                     backgroundColor: p.cardSub,
-                    valueColor: AlwaysStoppedAnimation(p.accent),
+                    valueColor: AlwaysStoppedAnimation(
+                      front.creditUtilization >= 0.8 ? p.neg : p.accent,
+                    ),
                   ),
                 ),
+                if (front.creditDebt > 0 && deck.length >= 2) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Còn lại ${VnFormat.shortVnd(front.availableCredit)} ₫',
+                        style: p.textStyle(size: 11.5, color: p.muted),
+                      ),
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          widget.onOpenPayCreditCard(front);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: p.accentSoft,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'Thanh toán dư nợ',
+                            style: p.textStyle(
+                              size: 11.5,
+                              weight: FontWeight.w700,
+                              color: p.accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -572,13 +725,17 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                             ),
                           ),
                           Text(
-                            '${tx.type == TransactionType.income ? '+' : '−'}${VnFormat.vnd(tx.amount)} ₫',
+                            tx.type == TransactionType.transfer
+                                ? '⇄ ${VnFormat.vnd(tx.amount)} ₫'
+                                : '${tx.type == TransactionType.income ? '+' : '−'}${VnFormat.vnd(tx.amount)} ₫',
                             style: p.textStyle(
                               size: 14,
                               weight: FontWeight.w700,
                               color: tx.type == TransactionType.income
                                   ? p.pos
-                                  : p.text,
+                                  : (tx.type == TransactionType.transfer
+                                        ? const Color(0xFF0EA5E9)
+                                        : p.text),
                               tabular: true,
                             ),
                           ),
@@ -804,9 +961,11 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                                         CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        wallet.balance < 0
+                                        wallet.isCreditCard
                                             ? 'Dư nợ hiện tại'
-                                            : 'Số dư khả dụng',
+                                            : (wallet.balance < 0
+                                                  ? 'Số dư âm'
+                                                  : 'Số dư khả dụng'),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
@@ -823,7 +982,9 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                                         child: PrivacyBlurMorph(
                                           isPrivate: isPrivate,
                                           child: Text(
-                                            '${wallet.balance < 0 ? '−' : ''}${VnFormat.vnd(wallet.balance)} ₫',
+                                            wallet.isCreditCard
+                                                ? '${wallet.creditDebt > 0 ? '−' : ''}${VnFormat.vnd(wallet.creditDebt)} ₫'
+                                                : '${wallet.balance < 0 ? '−' : ''}${VnFormat.vnd(wallet.balance)} ₫',
                                             style: const TextStyle(
                                               color: Colors.white,
                                               fontSize: 25,

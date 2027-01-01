@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
@@ -14,16 +15,20 @@ class StatsTabView extends StatelessWidget {
     super.key,
     required this.viewModel,
     required this.scrollController,
+    required this.onOpenMonthlyRecap,
   });
 
   final KovaViewModel viewModel;
   final ScrollController scrollController;
+  final VoidCallback onOpenMonthlyRecap;
 
   @override
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
     final vm = viewModel;
-    final cats = vm.expenseCategoryStats.where((c) => c.totalAmount > 0).toList();
+    final cats = vm.expenseCategoryStats
+        .where((c) => c.totalAmount > 0)
+        .toList();
     final totalCats = cats.fold<int>(0, (s, c) => s + c.totalAmount);
     final curve = vm.dailyCurve;
     final activeIdx = (vm.scrubIndex ?? (curve.length > 5 ? 5 : 0))
@@ -50,6 +55,12 @@ class StatsTabView extends StatelessWidget {
         .toInt();
     final calSpend = dailySpend.isEmpty ? 0 : dailySpend[calDay - 1];
     final calNote = vm.calendarSummaryForDay(calDay);
+
+    final deltaPrev = vm.expenseDeltaVsPrevMonthPercent;
+    final sixMonths = vm.lastSixMonthsSummary;
+    final savingsRate = vm.totalIncome <= 0
+        ? 0
+        : ((vm.netSavings / vm.totalIncome) * 100).round();
 
     return ListView(
       controller: scrollController,
@@ -107,9 +118,81 @@ class StatsTabView extends StatelessWidget {
           ],
         ),
 
-        const SizedBox(height: 20),
+        const SizedBox(height: 16),
 
-        // Dynamic Area Curve Card
+        // Monthly Recap Banner (Spotify-Wrapped style)
+        GestureDetector(
+          onTap: () {
+            HapticFeedback.lightImpact();
+            onOpenMonthlyRecap();
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: p.isDark
+                    ? const [Color(0xFF0F3D2E), Color(0xFF0A241C)]
+                    : const [Color(0xFF0B3B2B), Color(0xFF14532D)],
+              ),
+              boxShadow: p.elevBtn,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: const Icon(
+                    CupertinoIcons.sparkles,
+                    size: 18,
+                    color: Color(0xFF6EE7B7),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tổng kết Tháng ${vm.selectedMonth}/${vm.selectedYear}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Xem báo cáo chi tiêu, chuỗi ngân sách & quán quen',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.72),
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  CupertinoIcons.chevron_right,
+                  size: 16,
+                  color: Colors.white.withValues(alpha: 0.75),
+                ),
+              ],
+            ),
+          ),
+        ),
+
+        const SizedBox(height: 16),
+
+        // Dynamic Area Curve Card + Month-over-Month Comparison Badge
         KovaSurfaceCard(
           hero: true,
           child: Column(
@@ -148,6 +231,30 @@ class StatsTabView extends StatelessWidget {
                             ),
                           ),
                         ),
+                        if (deltaPrev != null &&
+                            vm.statsSegment == StatsSegment.expense) ...[
+                          const SizedBox(height: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: deltaPrev <= 0 ? p.posSoft : p.negSoft,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              deltaPrev <= 0
+                                  ? '↓ Giảm ${deltaPrev.abs()}% so với tháng trước'
+                                  : '↑ Tăng $deltaPrev% so với tháng trước',
+                              style: p.textStyle(
+                                size: 11,
+                                weight: FontWeight.w600,
+                                color: deltaPrev <= 0 ? p.pos : p.neg,
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -230,6 +337,61 @@ class StatsTabView extends StatelessWidget {
                       ),
                     ),
                 ],
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 18),
+
+        // 6-Month Income vs Expense Grouped Bar Chart
+        KovaSurfaceCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Thu vs Chi · 6 tháng gần đây',
+                          style: p.textStyle(
+                            size: 14.5,
+                            weight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          vm.totalIncome > 0
+                              ? 'Tỷ lệ tiết kiệm tháng ${vm.selectedMonth}: $savingsRate%'
+                              : 'Chạm cột tháng để xem chi tiết',
+                          style: p.textStyle(size: 12, color: p.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _legendDot(p, p.pos, 'Thu'),
+                      const SizedBox(width: 10),
+                      _legendDot(p, p.accent, 'Chi'),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              _SixMonthBarChart(
+                points: sixMonths,
+                selectedYear: vm.selectedYear,
+                selectedMonth: vm.selectedMonth,
+                onSelectMonth: (y, m) {
+                  HapticFeedback.selectionClick();
+                  vm.setSelectedMonth(y, m);
+                },
               ),
             ],
           ),
@@ -404,7 +566,7 @@ class StatsTabView extends StatelessWidget {
 
         const SizedBox(height: 18),
 
-        // Category Breakdown
+        // Category Breakdown (Built-in + Custom categories)
         KovaSurfaceCard(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -450,7 +612,7 @@ class StatsTabView extends StatelessWidget {
                           percent: totalCats == 0
                               ? 0
                               : ((c.totalAmount / totalCats) * 100).round(),
-                          color: Color(c.category.colorValue),
+                          color: Color(c.colorValue),
                         ),
                         const SizedBox(width: 14),
                         Expanded(
@@ -458,7 +620,7 @@ class StatsTabView extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                c.category.displayName,
+                                c.name,
                                 style: p.textStyle(
                                   size: 14,
                                   weight: FontWeight.w600,
@@ -547,6 +709,108 @@ class StatsTabView extends StatelessWidget {
         const SizedBox(width: 5),
         Text(label, style: p.textStyle(size: 11.5, color: p.muted)),
       ],
+    );
+  }
+}
+
+class _SixMonthBarChart extends StatelessWidget {
+  const _SixMonthBarChart({
+    required this.points,
+    required this.selectedYear,
+    required this.selectedMonth,
+    required this.onSelectMonth,
+  });
+
+  final List<MonthlySummaryPoint> points;
+  final int selectedYear;
+  final int selectedMonth;
+  final void Function(int year, int month) onSelectMonth;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = KovaThemeScope.of(context);
+    var maxVal = 1;
+    for (final pt in points) {
+      if (pt.income > maxVal) maxVal = pt.income;
+      if (pt.expense > maxVal) maxVal = pt.expense;
+    }
+
+    return SizedBox(
+      height: 128,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: points.map((pt) {
+          final isSelected =
+              pt.year == selectedYear && pt.month == selectedMonth;
+          final incH = (pt.income / maxVal) * 86.0;
+          final expH = (pt.expense / maxVal) * 86.0;
+          return Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => onSelectMonth(pt.year, pt.month),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  SizedBox(
+                    height: 92,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.easeOutQuart,
+                          width: 9,
+                          height: math.max(4, incH),
+                          decoration: BoxDecoration(
+                            color: p.pos.withValues(
+                              alpha: isSelected ? 1.0 : 0.48,
+                            ),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.easeOutQuart,
+                          width: 9,
+                          height: math.max(4, expH),
+                          decoration: BoxDecoration(
+                            color: p.accent.withValues(
+                              alpha: isSelected ? 1.0 : 0.48,
+                            ),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isSelected ? p.brand : Colors.transparent,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      pt.shortLabel,
+                      style: p.textStyle(
+                        size: 11,
+                        weight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                        color: isSelected ? p.brandFg : p.muted,
+                        tabular: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }).toList(),
+      ),
     );
   }
 }

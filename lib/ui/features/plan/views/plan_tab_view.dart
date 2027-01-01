@@ -17,12 +17,16 @@ class PlanTabView extends StatelessWidget {
     required this.scrollController,
     required this.onTapGoal,
     required this.onCreateGoal,
+    required this.onAddDebt,
+    required this.onTapDebt,
   });
 
   final KovaViewModel viewModel;
   final ScrollController scrollController;
   final ValueChanged<SavingGoal> onTapGoal;
   final VoidCallback onCreateGoal;
+  final VoidCallback onAddDebt;
+  final ValueChanged<DebtRecord> onTapDebt;
 
   @override
   Widget build(BuildContext context) {
@@ -37,14 +41,9 @@ class PlanTabView extends StatelessWidget {
     final monthElapsedPct = vm.elapsedMonthPercent;
     final onTrack = budget == 0 || spentPct <= monthElapsedPct + 6;
     final totalSaved = vm.goals.fold<int>(0, (s, g) => s + g.currentAmount);
-
-    const expenseCats = [
-      CategoryId.food,
-      CategoryId.transport,
-      CategoryId.shopping,
-      CategoryId.bills,
-      CategoryId.fun,
-    ];
+    final expenseCats = vm.expenseCategories;
+    final activeDebts = vm.debts.where((d) => !d.isSettled).toList();
+    final settledDebts = vm.debts.where((d) => d.isSettled).toList();
 
     return ListView(
       controller: scrollController,
@@ -98,9 +97,7 @@ class PlanTabView extends StatelessWidget {
                 style: p.textStyle(
                   size: 12,
                   weight: FontWeight.w600,
-                  color: budget == 0
-                      ? p.muted
-                      : (onTrack ? p.pos : p.neg),
+                  color: budget == 0 ? p.muted : (onTrack ? p.pos : p.neg),
                 ),
               ),
             ),
@@ -281,7 +278,7 @@ class PlanTabView extends StatelessWidget {
 
         const SizedBox(height: 22),
 
-        // 2. Saving Pots Bento Grid
+        // 2. Saving Pots Bento Grid (supports Top-up, Withdraw, Edit & Deadline!)
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -313,7 +310,7 @@ class PlanTabView extends StatelessWidget {
             crossAxisCount: 2,
             mainAxisSpacing: 12,
             crossAxisSpacing: 12,
-            childAspectRatio: 1.08,
+            childAspectRatio: 1.05,
           ),
           itemBuilder: (context, idx) {
             if (idx == vm.goals.length) {
@@ -362,6 +359,7 @@ class PlanTabView extends StatelessWidget {
             final g = vm.goals[idx];
             final pct = (g.progress * 100).round();
             final color = Color(g.colorValue);
+            final deadlineDays = g.deadline?.difference(DateTime.now()).inDays;
             return GestureDetector(
               onTap: () {
                 HapticFeedback.lightImpact();
@@ -424,7 +422,9 @@ class PlanTabView extends StatelessWidget {
                               ),
                               const SizedBox(height: 1),
                               Text(
-                                g.subtitle,
+                                deadlineDays != null && deadlineDays >= 0
+                                    ? 'Còn $deadlineDays ngày'
+                                    : g.subtitle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: p.textStyle(size: 11.5, color: p.muted),
@@ -476,7 +476,176 @@ class PlanTabView extends StatelessWidget {
 
         const SizedBox(height: 22),
 
-        // 3. Category Limits
+        // 3. Sổ Vay / Cho mượn (Personal Debts & Loans)
+        KovaSurfaceCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Sổ vay / Cho mượn',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: p.textStyle(size: 14.5, weight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () {
+                      HapticFeedback.lightImpact();
+                      onAddDebt();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.accentSoft,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        '+ Ghi mới',
+                        style: p.textStyle(
+                          size: 12,
+                          weight: FontWeight.w600,
+                          color: p.accent,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: p.posSoft,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Người khác nợ bạn',
+                            style: p.textStyle(size: 11, color: p.pos),
+                          ),
+                          const SizedBox(height: 2),
+                          PrivacyBlurMorph(
+                            isPrivate: vm.isPrivate,
+                            child: Text(
+                              '${VnFormat.shortVnd(vm.totalOwedToMe)} ₫',
+                              style: p.textStyle(
+                                size: 15,
+                                weight: FontWeight.w700,
+                                color: p.pos,
+                                tabular: true,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: p.negSoft,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Bạn đang nợ',
+                            style: p.textStyle(size: 11, color: p.neg),
+                          ),
+                          const SizedBox(height: 2),
+                          PrivacyBlurMorph(
+                            isPrivate: vm.isPrivate,
+                            child: Text(
+                              '${VnFormat.shortVnd(vm.totalIOwe)} ₫',
+                              style: p.textStyle(
+                                size: 15,
+                                weight: FontWeight.w700,
+                                color: p.neg,
+                                tabular: true,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (activeDebts.isEmpty && settledDebts.isEmpty) ...[
+                const SizedBox(height: 12),
+                Center(
+                  child: Text(
+                    'Không có khoản vay mượn nào đang mở.',
+                    style: p.textStyle(size: 12.5, color: p.muted),
+                  ),
+                ),
+              ] else ...[
+                const SizedBox(height: 12),
+                for (var i = 0; i < activeDebts.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 10),
+                  _buildDebtRow(p, vm, activeDebts[i]),
+                ],
+                if (settledDebts.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    'Đã tất toán (${settledDebts.length})',
+                    style: p.textStyle(
+                      size: 11.5,
+                      weight: FontWeight.w600,
+                      color: p.muted,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  for (final sd in settledDebts.take(3)) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: GestureDetector(
+                        onTap: () => onTapDebt(sd),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              '${sd.personName} · ${sd.direction.label}',
+                              style: p.textStyle(size: 12.5, color: p.muted),
+                            ),
+                            Text(
+                              'Đã xong · ${VnFormat.shortVnd(sd.amount)}',
+                              style: p.textStyle(
+                                size: 12,
+                                color: p.pos,
+                                tabular: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ],
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 22),
+
+        // 4. Category Limits (Built-in + Custom categories with 80%/100% badges!)
         KovaSurfaceCard(
           child: Column(
             children: [
@@ -520,7 +689,7 @@ class PlanTabView extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               for (var i = 0; i < expenseCats.length; i++) ...[
-                if (i > 0) const SizedBox(height: 16),
+                if (i > 0) const SizedBox(height: 14),
                 _buildCategoryLimitRow(p, vm, expenseCats[i]),
               ],
             ],
@@ -530,39 +699,176 @@ class PlanTabView extends StatelessWidget {
     );
   }
 
+  Widget _buildDebtRow(KovaPalette p, KovaViewModel vm, DebtRecord debt) {
+    final isLend = debt.direction == DebtDirection.lend;
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTapDebt(debt);
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: p.cardSub,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isLend ? p.posSoft : p.negSoft,
+              ),
+              child: Center(
+                child: Text(
+                  debt.personName.isNotEmpty
+                      ? debt.personName[0].toUpperCase()
+                      : '?',
+                  style: TextStyle(
+                    color: isLend ? p.pos : p.neg,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    debt.personName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: p.textStyle(size: 13.5, weight: FontWeight.w700),
+                  ),
+                  Text(
+                    '${debt.direction.label}'
+                    '${debt.dueDate != null ? ' · Hẹn ${debt.dueDate!.day}/${debt.dueDate!.month}' : ''}'
+                    '${debt.note.isNotEmpty ? ' · ${debt.note}' : ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: p.textStyle(size: 11.5, color: p.muted),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '${VnFormat.shortVnd(debt.remainingAmount)} ₫',
+                  style: p.textStyle(
+                    size: 13.5,
+                    weight: FontWeight.w700,
+                    color: isLend ? p.pos : p.neg,
+                    tabular: true,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                GestureDetector(
+                  onTap: () {
+                    HapticFeedback.mediumImpact();
+                    vm.settleDebt(debt.id);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.card,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      'Tất toán',
+                      style: p.textStyle(
+                        size: 10.5,
+                        weight: FontWeight.w700,
+                        color: p.accent,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildCategoryLimitRow(
     KovaPalette p,
     KovaViewModel vm,
-    CategoryId cat,
+    CategoryDescriptor cat,
   ) {
-    final spent = vm.spentByCategory(cat);
-    final limit = vm.budgets[cat] ?? 0;
-    final over = limit > 0 && spent > limit;
-    final pct = limit <= 0 ? 0.0 : (spent / limit).clamp(0.0, 1.0);
+    final spent = vm.spentByCategoryKey(cat.key);
+    final limit = vm.budgetForKey(cat.key);
+    final ratio = limit <= 0 ? 0.0 : spent / limit;
+    final over = limit > 0 && spent >= limit;
+    final warn = limit > 0 && !over && ratio >= 0.8;
     final catColor = Color(cat.colorValue);
+    final barColor = over
+        ? p.neg
+        : (warn ? const Color(0xFFF59E0B) : catColor);
 
     return Column(
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: catColor,
+            Expanded(
+              child: Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: catColor,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  cat.displayName,
-                  style: p.textStyle(size: 14, weight: FontWeight.w600),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      cat.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: p.textStyle(size: 13.5, weight: FontWeight.w600),
+                    ),
+                  ),
+                  if (over || warn) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: over
+                            ? p.negSoft
+                            : const Color(0x26F59E0B),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        over ? 'Vượt mức' : '${(ratio * 100).round()}%',
+                        style: p.textStyle(
+                          size: 10,
+                          weight: FontWeight.w700,
+                          color: over ? p.neg : const Color(0xFFD97706),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
             Text.rich(
               TextSpan(
                 style: p.textStyle(
@@ -594,7 +900,7 @@ class PlanTabView extends StatelessWidget {
         if (vm.editingBudgets)
           SliderTheme(
             data: SliderThemeData(
-              activeTrackColor: over ? p.neg : catColor,
+              activeTrackColor: barColor,
               inactiveTrackColor: p.cardSub,
               thumbColor: p.brand,
               trackHeight: 5,
@@ -607,7 +913,7 @@ class PlanTabView extends StatelessWidget {
               divisions: 20,
               value: limit.clamp(0, 10000000).toDouble(),
               onChanged: (v) {
-                vm.updateCategoryBudget(cat, (v / 500000).round() * 500000);
+                vm.updateBudgetByKey(cat.key, (v / 500000).round() * 500000);
               },
             ),
           )
@@ -615,10 +921,10 @@ class PlanTabView extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: LinearProgressIndicator(
-              value: pct,
+              value: ratio.clamp(0.0, 1.0),
               minHeight: 6,
               backgroundColor: p.cardSub,
-              valueColor: AlwaysStoppedAnimation(over ? p.neg : catColor),
+              valueColor: AlwaysStoppedAnimation(barColor),
             ),
           ),
       ],

@@ -68,6 +68,10 @@ class BrandSquircleBadge extends StatelessWidget {
     'zalopay' => const Color(0xFF0068FF),
     'vcb' => const Color(0xFF007B40),
     'tcb' => const Color(0xFFE11D48),
+    'mb' => const Color(0xFF1D4ED8),
+    'acb' => const Color(0xFF0284C7),
+    'tpbank' => const Color(0xFF7C3AED),
+    'vpbank' => const Color(0xFF15803D),
     'ai' => const Color(0xFF10A37F),
     _ => Color(fallback),
   };
@@ -214,6 +218,126 @@ class BrandSquircleBadge extends StatelessWidget {
           Icons.account_balance_rounded,
           color: Colors.white,
           size: 20,
+        );
+      case 'health':
+        return const Icon(
+          CupertinoIcons.heart_fill,
+          color: Colors.white,
+          size: 19,
+        );
+      case 'education':
+        return const Icon(
+          CupertinoIcons.book_fill,
+          color: Colors.white,
+          size: 19,
+        );
+      case 'family':
+        return const Icon(
+          CupertinoIcons.person_2_fill,
+          color: Colors.white,
+          size: 20,
+        );
+      case 'invest':
+        return const Icon(
+          CupertinoIcons.graph_square_fill,
+          color: Colors.white,
+          size: 20,
+        );
+      case 'gift':
+        return const Icon(
+          CupertinoIcons.gift_fill,
+          color: Colors.white,
+          size: 19,
+        );
+      case 'transfer':
+        return const Icon(
+          CupertinoIcons.arrow_right_arrow_left,
+          color: Colors.white,
+          size: 19,
+        );
+      case 'other':
+        return const Icon(
+          CupertinoIcons.square_grid_2x2_fill,
+          color: Colors.white,
+          size: 19,
+        );
+      case 'mb':
+        return const Text(
+          'MB',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 13,
+            fontWeight: FontWeight.w900,
+          ),
+        );
+      case 'acb':
+        return const Text(
+          'ACB',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w900,
+          ),
+        );
+      case 'tpbank':
+        return const Text(
+          'TPB',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w900,
+          ),
+        );
+      case 'vpbank':
+        return const Text(
+          'VPB',
+          style: TextStyle(
+            color: Colors.white,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w900,
+          ),
+        );
+      case 'star':
+        return const Icon(
+          CupertinoIcons.star_fill,
+          color: Colors.white,
+          size: 19,
+        );
+      case 'airplane':
+        return const Icon(
+          CupertinoIcons.airplane,
+          color: Colors.white,
+          size: 20,
+        );
+      case 'paw':
+        return const Icon(
+          CupertinoIcons.paw,
+          color: Colors.white,
+          size: 19,
+        );
+      case 'briefcase':
+        return const Icon(
+          CupertinoIcons.briefcase_fill,
+          color: Colors.white,
+          size: 19,
+        );
+      case 'music':
+        return const Icon(
+          CupertinoIcons.music_note_2,
+          color: Colors.white,
+          size: 19,
+        );
+      case 'game':
+        return const Icon(
+          CupertinoIcons.game_controller_solid,
+          color: Colors.white,
+          size: 19,
+        );
+      case 'wrench':
+        return const Icon(
+          CupertinoIcons.wrench_fill,
+          color: Colors.white,
+          size: 19,
         );
       default:
         return const Icon(
