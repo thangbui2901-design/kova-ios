@@ -57,18 +57,21 @@ void main() {
       matching: find.text(label),
     );
 
-    // Navigate across all 4 tabs and verify zero layout overflows on clean empty vault
+    // Navigate across all 4 tabs and verify ONLY the active tab is visible (zero tab overlap!)
     await tester.tap(dockTab('Số liệu'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Lịch chi tiêu'), findsOneWidget);
+    expect(find.text('Tổng số dư khả dụng'), findsNothing);
 
     await tester.tap(dockTab('Thẻ ví'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Chưa có thẻ hoặc ví nào'), findsOneWidget);
+    expect(find.text('Lịch chi tiêu'), findsNothing);
 
     await tester.tap(dockTab('Quỹ'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Quỹ & Hạn mức'), findsOneWidget);
+    expect(find.text('Chưa có thẻ hoặc ví nào'), findsNothing);
 
     // Also verify compact 4.7-inch iPhone (iOS 15.8.8) screen has zero overflows
     tester.view.physicalSize = const Size(375, 667);
@@ -76,5 +79,6 @@ void main() {
     await tester.tap(dockTab('Tổng'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Tổng số dư khả dụng'), findsOneWidget);
+    expect(find.text('Quỹ & Hạn mức'), findsNothing);
   });
 }

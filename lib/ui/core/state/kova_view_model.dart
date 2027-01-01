@@ -2326,6 +2326,23 @@ class KovaViewModel extends ChangeNotifier {
     showToast('Đã cập nhật tên hiển thị');
   }
 
+  Future<void> setOwnerAvatar({
+    required String type,
+    String value = '',
+    int? colorValue,
+  }) async {
+    await _commit(
+      _vault.copyWith(
+        settings: _vault.settings.copyWith(
+          avatarType: type,
+          avatarValue: value,
+          avatarColorValue: colorValue ?? _vault.settings.avatarColorValue,
+        ),
+      ),
+    );
+    showToast('Đã cập nhật ảnh đại diện');
+  }
+
   Future<void> setAutoLockSeconds(int seconds) async {
     await _commit(
       _vault.copyWith(

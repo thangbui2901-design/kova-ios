@@ -53,8 +53,9 @@ final class KovaNativeBridge: NSObject,
   private var channel: FlutterMethodChannel?
   private var pendingIntent: [String: String]?
 
-  // Receipt picker state
+  // Receipt & Avatar picker state
   private var receiptResultCallback: FlutterResult?
+  private var avatarResultCallback: FlutterResult?
 
   // Document picker state
   private var documentResultCallback: FlutterResult?
@@ -117,6 +118,10 @@ final class KovaNativeBridge: NSObject,
     case "scanReceipt":
       let source = args["source"] as? String ?? "camera"
       presentReceiptPicker(useCamera: source == "camera", result: result)
+
+    case "pickAvatarPhoto":
+      let source = args["source"] as? String ?? "gallery"
+      presentAvatarPicker(useCamera: source == "camera", result: result)
 
     case "readReceiptImage":
       let rel = args["path"] as? String ?? ""
@@ -226,10 +231,55 @@ final class KovaNativeBridge: NSObject,
     }
   }
 
+  private func presentAvatarPicker(useCamera: Bool, result: @escaping FlutterResult) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, let presenter = self.topViewController() else {
+        result(nil)
+        return
+      }
+      self.receiptResultCallback = nil
+      self.avatarResultCallback = result
+      let picker = UIImagePickerController()
+      picker.delegate = self
+      picker.allowsEditing = true
+      if useCamera && UIImagePickerController.isSourceTypeAvailable(.camera) {
+        picker.sourceType = .camera
+      } else {
+        picker.sourceType = .photoLibrary
+      }
+      presenter.present(picker, animated: true)
+    }
+  }
+
+  private func cropAndScaleSquare(_ image: UIImage, targetSize: CGFloat) -> UIImage {
+    let minSide = min(image.size.width, image.size.height)
+    guard minSide > 0 else { return image }
+    let scaleRatio = targetSize / minSide
+    let originX = (image.size.width - minSide) / 2.0
+    let originY = (image.size.height - minSide) / 2.0
+    let drawRect = CGRect(
+      x: -originX * scaleRatio,
+      y: -originY * scaleRatio,
+      width: image.size.width * scaleRatio,
+      height: image.size.height * scaleRatio
+    )
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1.0
+    let renderer = UIGraphicsImageRenderer(
+      size: CGSize(width: targetSize, height: targetSize),
+      format: format
+    )
+    return renderer.image { _ in
+      image.draw(in: drawRect)
+    }
+  }
+
   func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
     picker.dismiss(animated: true)
     receiptResultCallback?(nil)
     receiptResultCallback = nil
+    avatarResultCallback?(nil)
+    avatarResultCallback = nil
   }
 
   func imagePickerController(
@@ -237,6 +287,22 @@ final class KovaNativeBridge: NSObject,
     didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
   ) {
     picker.dismiss(animated: true)
+    if let avatarCb = avatarResultCallback {
+      avatarResultCallback = nil
+      guard let picked = (info[.editedImage] as? UIImage) ?? (info[.originalImage] as? UIImage) else {
+        avatarCb(nil)
+        return
+      }
+      DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        guard let self = self else { return }
+        let square = self.cropAndScaleSquare(picked, targetSize: 320)
+        let b64 = square.jpegData(compressionQuality: 0.80)?.base64EncodedString()
+        DispatchQueue.main.async {
+          avatarCb(b64)
+        }
+      }
+      return
+    }
     guard let rawImage = info[.originalImage] as? UIImage else {
       receiptResultCallback?(nil)
       receiptResultCallback = nil

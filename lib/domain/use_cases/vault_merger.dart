@@ -27,7 +27,12 @@ class VaultMerger {
         return local;
       }
       return remote.copyWith(
-        settings: local.settings.copyWith(ownerName: remote.settings.ownerName),
+        settings: local.settings.copyWith(
+          ownerName: remote.settings.ownerName,
+          avatarType: remote.settings.avatarType,
+          avatarValue: remote.settings.avatarValue,
+          avatarColorValue: remote.settings.avatarColorValue,
+        ),
       );
     }
 
@@ -122,6 +127,15 @@ class VaultMerger {
         ownerName: remoteIsNewer
             ? remote.settings.ownerName
             : local.settings.ownerName,
+        avatarType: remoteIsNewer
+            ? remote.settings.avatarType
+            : local.settings.avatarType,
+        avatarValue: remoteIsNewer
+            ? remote.settings.avatarValue
+            : local.settings.avatarValue,
+        avatarColorValue: remoteIsNewer
+            ? remote.settings.avatarColorValue
+            : local.settings.avatarColorValue,
       ),
     );
   }

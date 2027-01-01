@@ -27,28 +27,35 @@ class BiometricAuthService {
   }
 
   Future<BiometricAuthStatus> authenticate({
-    String reason = 'Mở khóa két tài chính Kova bằng Face ID',
+    String reason = 'Mở khóa két tài chính Kova',
   }) async {
     if (kIsWeb) {
       return BiometricAuthStatus.simulatedForDesktopWeb;
     }
+    final isMobile =
+        defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.android;
     try {
       final available = await isHardwareAvailable();
       if (!available) {
-        return BiometricAuthStatus.simulatedForDesktopWeb;
+        return isMobile
+            ? BiometricAuthStatus.cancelledOrFailed
+            : BiometricAuthStatus.simulatedForDesktopWeb;
       }
       final didAuth = await _localAuth.authenticate(
         localizedReason: reason,
         options: const AuthenticationOptions(
           stickyAuth: true,
-          biometricOnly: false,
+          biometricOnly: true,
         ),
       );
       return didAuth
           ? BiometricAuthStatus.authenticated
           : BiometricAuthStatus.cancelledOrFailed;
     } catch (_) {
-      return BiometricAuthStatus.simulatedForDesktopWeb;
+      return isMobile
+          ? BiometricAuthStatus.cancelledOrFailed
+          : BiometricAuthStatus.simulatedForDesktopWeb;
     }
   }
 }

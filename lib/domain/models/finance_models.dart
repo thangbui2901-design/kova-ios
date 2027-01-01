@@ -1094,6 +1094,9 @@ class AppSettings {
     this.faceIdEnabled = true,
     this.privacyBlurOnBackground = true,
     this.ownerName = 'Bui Duc Thang',
+    this.avatarType = 'logo',
+    this.avatarValue = '',
+    this.avatarColorValue = 0xFFB5D3D5,
     this.autoLockSeconds = 0,
     this.dailyReminderEnabled = false,
     this.dailyReminderHour = 21,
@@ -1110,6 +1113,12 @@ class AppSettings {
   final bool faceIdEnabled;
   final bool privacyBlurOnBackground;
   final String ownerName;
+
+  /// `'logo'`, `'photo'` (base64 JPEG), `'monogram'`, or `'emoji'`.
+  final String avatarType;
+  final String avatarValue;
+  final int avatarColorValue;
+
   final int autoLockSeconds;
   final bool dailyReminderEnabled;
   final int dailyReminderHour;
@@ -1132,6 +1141,9 @@ class AppSettings {
     bool? faceIdEnabled,
     bool? privacyBlurOnBackground,
     String? ownerName,
+    String? avatarType,
+    String? avatarValue,
+    int? avatarColorValue,
     int? autoLockSeconds,
     bool? dailyReminderEnabled,
     int? dailyReminderHour,
@@ -1156,6 +1168,9 @@ class AppSettings {
       privacyBlurOnBackground:
           privacyBlurOnBackground ?? this.privacyBlurOnBackground,
       ownerName: ownerName ?? this.ownerName,
+      avatarType: avatarType ?? this.avatarType,
+      avatarValue: avatarValue ?? this.avatarValue,
+      avatarColorValue: avatarColorValue ?? this.avatarColorValue,
       autoLockSeconds: autoLockSeconds ?? this.autoLockSeconds,
       dailyReminderEnabled: dailyReminderEnabled ?? this.dailyReminderEnabled,
       dailyReminderHour: dailyReminderHour ?? this.dailyReminderHour,
@@ -1174,6 +1189,9 @@ class AppSettings {
     'faceIdEnabled': faceIdEnabled,
     'privacyBlurOnBackground': privacyBlurOnBackground,
     'ownerName': ownerName,
+    'avatarType': avatarType,
+    'avatarValue': avatarValue,
+    'avatarColorValue': avatarColorValue,
     'autoLockSeconds': autoLockSeconds,
     'dailyReminderEnabled': dailyReminderEnabled,
     'dailyReminderHour': dailyReminderHour,
@@ -1200,6 +1218,10 @@ class AppSettings {
       privacyBlurOnBackground:
           json['privacyBlurOnBackground'] as bool? ?? true,
       ownerName: json['ownerName'] as String? ?? 'Bui Duc Thang',
+      avatarType: json['avatarType'] as String? ?? 'logo',
+      avatarValue: json['avatarValue'] as String? ?? '',
+      avatarColorValue:
+          (json['avatarColorValue'] as num?)?.toInt() ?? 0xFFB5D3D5,
       autoLockSeconds: (json['autoLockSeconds'] as num?)?.toInt() ?? 0,
       dailyReminderEnabled: json['dailyReminderEnabled'] as bool? ?? false,
       dailyReminderHour: (json['dailyReminderHour'] as num?)?.toInt() ?? 21,

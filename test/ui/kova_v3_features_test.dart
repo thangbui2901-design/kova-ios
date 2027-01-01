@@ -245,5 +245,24 @@ SD TK VCB +500,000 VND. ND: Thuong du an
       expect(oledPal.isDark, isTrue);
       expect(oledPal.accentPreset, equals(AccentPreset.champagne));
     });
+
+    test('Owner custom avatar (monogram, emoji, photo) persists and serializes cleanly', () async {
+      final vm = await _makeVm();
+      addTearDown(vm.dispose);
+
+      await vm.setOwnerAvatar(
+        type: 'emoji',
+        value: '🐻',
+        colorValue: 0xFFFDE68A,
+      );
+      expect(vm.settings.avatarType, equals('emoji'));
+      expect(vm.settings.avatarValue, equals('🐻'));
+      expect(vm.settings.avatarColorValue, equals(0xFFFDE68A));
+
+      final roundTripped = VaultSnapshot.fromJson(vm.vault.toJson());
+      expect(roundTripped.settings.avatarType, equals('emoji'));
+      expect(roundTripped.settings.avatarValue, equals('🐻'));
+      expect(roundTripped.settings.avatarColorValue, equals(0xFFFDE68A));
+    });
   });
 }

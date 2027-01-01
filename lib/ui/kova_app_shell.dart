@@ -349,32 +349,6 @@ class _KovaAppShellState extends State<KovaAppShell>
     }
   }
 
-  Widget _buildAnimatedTabPane({
-    required bool active,
-    required Widget child,
-  }) {
-    return IgnorePointer(
-      ignoring: !active,
-      child: ExcludeSemantics(
-        excluding: !active,
-        child: TickerMode(
-          enabled: active,
-          child: AnimatedOpacity(
-            duration: const Duration(milliseconds: 170),
-            curve: Curves.easeOutQuart,
-            opacity: active ? 1.0 : 0.0,
-            child: AnimatedScale(
-              duration: const Duration(milliseconds: 190),
-              curve: Curves.easeOutQuart,
-              scale: active ? 1.0 : 0.985,
-              child: child,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   void _openAdd({
     TransactionType type = TransactionType.expense,
     bool focusSmart = false,
@@ -551,13 +525,26 @@ class _KovaAppShellState extends State<KovaAppShell>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // Smooth Cross-Fade + Micro-Scale Tab Container preserving scroll state
-                Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    _buildAnimatedTabPane(
-                      active: vm.activeTab == 0,
-                      child: HomeTabView(
+                // Engine-enforced single-visible-tab IndexedStack (impossible to overlap!)
+                // paired with a crisp 165ms entrance fade + subtle scale on tab switch.
+                TweenAnimationBuilder<double>(
+                  key: ValueKey('tab_anim_${vm.activeTab}'),
+                  tween: Tween<double>(begin: 0.0, end: 1.0),
+                  duration: const Duration(milliseconds: 165),
+                  curve: Curves.easeOutQuart,
+                  builder: (context, t, child) {
+                    return Opacity(
+                      opacity: 0.35 + 0.65 * t,
+                      child: Transform.scale(
+                        scale: 0.988 + 0.012 * t,
+                        child: child,
+                      ),
+                    );
+                  },
+                  child: IndexedStack(
+                    index: vm.activeTab,
+                    children: [
+                      HomeTabView(
                         viewModel: vm,
                         scrollController: _homeScroll,
                         onOpenAdd: _openAdd,
@@ -592,10 +579,7 @@ class _KovaAppShellState extends State<KovaAppShell>
                         }),
                         onOpenPayCreditCard: _openPayCreditCard,
                       ),
-                    ),
-                    _buildAnimatedTabPane(
-                      active: vm.activeTab == 1,
-                      child: StatsTabView(
+                      StatsTabView(
                         viewModel: vm,
                         scrollController: _statsScroll,
                         onOpenMonthlyRecap: () => setState(
@@ -610,10 +594,7 @@ class _KovaAppShellState extends State<KovaAppShell>
                           _modal = _ActiveModalType.categoryDrilldown;
                         }),
                       ),
-                    ),
-                    _buildAnimatedTabPane(
-                      active: vm.activeTab == 2,
-                      child: WalletsTabView(
+                      WalletsTabView(
                         viewModel: vm,
                         scrollController: _walletsScroll,
                         onQuickAddForWallet: (wId) => _openAdd(
@@ -646,10 +627,7 @@ class _KovaAppShellState extends State<KovaAppShell>
                           _modal = _ActiveModalType.detail;
                         }),
                       ),
-                    ),
-                    _buildAnimatedTabPane(
-                      active: vm.activeTab == 3,
-                      child: PlanTabView(
+                      PlanTabView(
                         viewModel: vm,
                         scrollController: _planScroll,
                         onTapGoal: (goal) => setState(() {
@@ -666,8 +644,8 @@ class _KovaAppShellState extends State<KovaAppShell>
                           _modal = _ActiveModalType.debtDetail;
                         }),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
 
                 // Collapsing Sticky Balance Bar (Home scroll > 105px)

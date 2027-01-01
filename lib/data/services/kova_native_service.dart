@@ -176,6 +176,21 @@ class KovaNativeService {
     }
   }
 
+  /// Opens native iOS Camera or Photo Library with built-in cropper and returns
+  /// a compact 240x240 base64 JPEG ready for offline storage & E2EE Cloud Sync.
+  Future<String?> pickAvatarPhoto({bool useCamera = false}) async {
+    if (!isNativeIos) return null;
+    try {
+      return await _channel.invokeMethod<String>('pickAvatarPhoto', {
+        'source': useCamera ? 'camera' : 'gallery',
+      });
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   Future<ReceiptScanResult?> scanReceipt({bool useCamera = true}) async {
     if (!isNativeIos) return null;
     try {

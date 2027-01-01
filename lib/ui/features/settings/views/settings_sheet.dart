@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -7,11 +9,16 @@ import '../../../../domain/models/finance_models.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
 import '../../../core/widgets/brand_badge.dart';
-import '../../../core/widgets/kova_brand_logo.dart';
+import '../../../core/widgets/kova_avatar_circle.dart';
 import '../../add_transaction/views/voice_receipt_sheets.dart';
 
 enum _SettingsPage {
   main,
+  account,
+  security,
+  appearance,
+  reminder,
+  autoLock,
   editProfile,
   categories,
   shortcuts,
@@ -42,7 +49,12 @@ class SettingsSheet extends StatefulWidget {
 
 class _SettingsSheetState extends State<SettingsSheet> {
   _SettingsPage _page = _SettingsPage.main;
+  _SettingsPage _returnPage = _SettingsPage.main;
   bool _confirmWipe = false;
+
+  // Root Settings live search state
+  final _searchCtrl = TextEditingController();
+  String _searchQuery = '';
 
   // Profile state
   final _ownerNameCtrl = TextEditingController();
@@ -76,6 +88,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
 
   @override
   void dispose() {
+    _searchCtrl.dispose();
     _ownerNameCtrl.dispose();
     _oldPassCtrl.dispose();
     _newPassCtrl.dispose();
@@ -89,9 +102,16 @@ class _SettingsSheetState extends State<SettingsSheet> {
     super.dispose();
   }
 
-  void _openSubPage(_SettingsPage next) {
+  void _openSubPage(_SettingsPage next, {_SettingsPage? backTo}) {
     HapticFeedback.selectionClick();
     setState(() {
+      if (backTo != null) {
+        _returnPage = backTo;
+      } else if (next == _SettingsPage.main) {
+        _returnPage = _SettingsPage.main;
+      } else if (_page == _SettingsPage.main || _page == _SettingsPage.account) {
+        _returnPage = _page;
+      }
       _page = next;
       _passError = null;
       _importError = null;
@@ -113,6 +133,23 @@ class _SettingsSheetState extends State<SettingsSheet> {
       _importPayloadCtrl.clear();
       _importKeyCtrl.clear();
     });
+  }
+
+  Future<void> _openAvatarPickerModal() async {
+    HapticFeedback.selectionClick();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => KovaThemeScope(
+        palette: KovaThemeScope.of(context),
+        child: _AvatarPickerSheet(
+          viewModel: widget.viewModel,
+          onClose: () => Navigator.of(ctx).pop(),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
   int _passwordStrength(String pass) {
@@ -182,873 +219,1443 @@ class _SettingsSheetState extends State<SettingsSheet> {
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final iosBg = widget.viewModel.settings.isOledBlack
+        ? const Color(0xFF000000)
+        : (p.isDark ? const Color(0xFF08090D) : const Color(0xFFF2F2F7));
+    final isMain = _page == _SettingsPage.main;
 
     return Container(
       constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+        maxHeight: MediaQuery.sizeOf(context).height * 0.93,
       ),
       decoration: BoxDecoration(
-        color: p.isDark ? const Color(0xFF0E121B) : const Color(0xFFF3F5FA),
+        color: iosBg,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x66000000),
-            blurRadius: 48,
-            offset: Offset(0, -14),
+            color: Color(0x56000000),
+            blurRadius: 42,
+            offset: Offset(0, -12),
           ),
         ],
       ),
-      child: SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          physics: const BouncingScrollPhysics(),
-          padding: EdgeInsets.fromLTRB(20, 10, 20, bottomInset + 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
+        child: SafeArea(
+          top: false,
+          child: Stack(
             children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4.5,
-                  margin: const EdgeInsets.only(bottom: 14),
-                  decoration: BoxDecoration(
-                    color: p.text.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
+              SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  10,
+                  16,
+                  bottomInset + (isMain ? 88 : 28),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4.5,
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: p.text.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                      ),
+                    ),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 210),
+                      switchInCurve: Curves.easeOutQuart,
+                      child: switch (_page) {
+                        _SettingsPage.main => _buildMainView(p),
+                        _SettingsPage.account => _buildAccountView(p),
+                        _SettingsPage.security => _buildSecurityView(p),
+                        _SettingsPage.appearance => _buildAppearanceView(p),
+                        _SettingsPage.reminder => _buildReminderView(p),
+                        _SettingsPage.autoLock => _buildAutoLockView(p),
+                        _SettingsPage.editProfile => _buildEditProfileView(p),
+                        _SettingsPage.categories => _buildCategoriesView(p),
+                        _SettingsPage.shortcuts => _buildShortcutsView(p),
+                        _SettingsPage.cloudSync => _buildCloudSyncView(p),
+                        _SettingsPage.changePassword =>
+                          _buildChangePasswordView(p),
+                        _SettingsPage.exportBackup => _buildExportBackupView(p),
+                        _SettingsPage.importBackup => _buildImportBackupView(p),
+                      },
+                    ),
+                  ],
                 ),
               ),
-              AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                switchInCurve: Curves.easeOutQuart,
-                child: switch (_page) {
-                  _SettingsPage.main => _buildMainView(p),
-                  _SettingsPage.editProfile => _buildEditProfileView(p),
-                  _SettingsPage.categories => _buildCategoriesView(p),
-                  _SettingsPage.shortcuts => _buildShortcutsView(p),
-                  _SettingsPage.cloudSync => _buildCloudSyncView(p),
-                  _SettingsPage.changePassword => _buildChangePasswordView(p),
-                  _SettingsPage.exportBackup => _buildExportBackupView(p),
-                  _SettingsPage.importBackup => _buildImportBackupView(p),
-                },
-              ),
+
+              // Floating iOS 27 Bottom Liquid Glass Search Capsule (Root Settings only)
+              if (isMain)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: bottomInset,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.bottomCenter,
+                        end: Alignment.topCenter,
+                        colors: [
+                          iosBg.withValues(alpha: 0.96),
+                          iosBg.withValues(alpha: 0.82),
+                          iosBg.withValues(alpha: 0.0),
+                        ],
+                      ),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                        child: Container(
+                          height: 46,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          decoration: BoxDecoration(
+                            color: p.isDark
+                                ? const Color(0xBF222226)
+                                : const Color(0xCCFFFFFF),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: p.isDark
+                                  ? Colors.white.withValues(alpha: 0.14)
+                                  : Colors.white.withValues(alpha: 0.92),
+                              width: 0.8,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: p.isDark ? 0.45 : 0.10,
+                                ),
+                                blurRadius: 22,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                CupertinoIcons.search,
+                                size: 17,
+                                color: p.muted,
+                              ),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: TextField(
+                                  controller: _searchCtrl,
+                                  onChanged: (v) =>
+                                      setState(() => _searchQuery = v),
+                                  style: p.textStyle(size: 15.5),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    border: InputBorder.none,
+                                    hintText: 'Tìm kiếm',
+                                    hintStyle: p.textStyle(
+                                      size: 15.5,
+                                      color: p.muted,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              if (_searchQuery.isNotEmpty)
+                                GestureDetector(
+                                  onTap: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _searchQuery = '');
+                                  },
+                                  child: Icon(
+                                    CupertinoIcons.xmark_circle_fill,
+                                    size: 17,
+                                    color: p.muted,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  Color _iosCardColor(KovaPalette p) {
+    if (widget.viewModel.settings.isOledBlack) return const Color(0xFF141416);
+    return p.isDark ? const Color(0xFF1C1C1F) : const Color(0xFFFFFFFF);
+  }
+
+  Color _iosBlue(KovaPalette p) =>
+      p.isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+
+  /// Concentric iOS 27 ultra-rounded 26px grouped card.
+  Widget _iosGroup(KovaPalette p, List<Widget> children) {
+    return Container(
+      decoration: BoxDecoration(
+        color: _iosCardColor(p),
+        borderRadius: BorderRadius.circular(26),
+        boxShadow: p.isDark
+            ? null
+            : const [
+                BoxShadow(
+                  color: Color(0x08000000),
+                  blurRadius: 4,
+                  offset: Offset(0, 1),
+                ),
+              ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+
+  /// Floating circular iOS 27 Liquid Glass navigation button (`<` or `×`).
+  Widget _glassCircleButton({
+    required KovaPalette p,
+    required IconData icon,
+    required VoidCallback onTap,
+    double iconSize = 16,
+  }) {
+    return GestureDetector(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: Container(
+        width: 38,
+        height: 38,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: p.isDark ? 0.42 : 0.10),
+              blurRadius: 16,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        child: ClipOval(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: p.isDark
+                    ? const Color(0xBF242428)
+                    : const Color(0xD9FFFFFF),
+                border: Border.all(
+                  color: p.isDark
+                      ? Colors.white.withValues(alpha: 0.15)
+                      : Colors.white.withValues(alpha: 0.94),
+                  width: 0.75,
+                ),
+              ),
+              child: Icon(icon, size: iconSize, color: p.text),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _autoLockLabel(int seconds) => switch (seconds) {
+    0 => 'Tắt',
+    1 => 'Ngay',
+    60 => '1 phút',
+    300 => '5 phút',
+    _ => '${seconds}s',
+  };
+
+  Future<void> _exportCsvAction() async {
+    final vm = widget.viewModel;
+    final csv = vm.exportCsv();
+    final now = DateTime.now();
+    final name =
+        'kova_giaodich_${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}.csv';
+    final shared = await vm.nativeService.shareFile(
+      filename: name,
+      content: csv,
+      subject: 'Bảng giao dịch Kova CSV',
+    );
+    if (!shared) {
+      await Clipboard.setData(ClipboardData(text: csv));
+      vm.showToast('Đã sao chép bảng CSV giao dịch');
+    }
   }
 
   Widget _buildMainView(KovaPalette p) {
     final vm = widget.viewModel;
     final s = vm.settings;
+    final q = _searchQuery.trim().toLowerCase();
     final hh = s.dailyReminderHour.toString().padLeft(2, '0');
     final mm = s.dailyReminderMinute.toString().padLeft(2, '0');
+    final syncTrailing = switch (vm.syncStatus.state) {
+      CloudSyncState.connected => 'Bật',
+      CloudSyncState.connecting || CloudSyncState.syncing => 'Đang sync',
+      CloudSyncState.offline => 'Chờ mạng',
+      CloudSyncState.error => 'Lỗi',
+      CloudSyncState.disabled => 'Tắt',
+    };
+
+    bool match(String label) => q.isEmpty || label.toLowerCase().contains(q);
+
+    List<Widget> buildGroup(List<(String, Widget)> entries) {
+      final visible = entries.where((e) => match(e.$1)).toList();
+      if (visible.isEmpty) return const [];
+      final rows = <Widget>[];
+      for (var i = 0; i < visible.length; i++) {
+        if (i > 0) rows.add(_insetDivider(p));
+        rows.add(visible[i].$2);
+      }
+      return [_iosGroup(p, rows), const SizedBox(height: 16)];
+    }
 
     return Column(
       key: const ValueKey('settings_main'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'Cài đặt',
-              style: p.textStyle(size: 24, weight: FontWeight.w700),
-            ),
-            GestureDetector(
-              onTap: widget.onClose,
-              child: Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: p.card,
-                ),
-                child: Icon(CupertinoIcons.xmark, size: 15, color: p.muted),
-              ),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: 16),
-
-        // Vault Profile Banner Card (tap name to rename!)
-        GestureDetector(
-          onTap: () => _openSubPage(_SettingsPage.editProfile),
-          child: Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: p.card,
-              borderRadius: BorderRadius.circular(24),
-              boxShadow: p.elev1,
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  decoration: BoxDecoration(
-                    color: p.splashBg,
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  child: Center(
-                    child: KovaBrandLogo(isDark: p.isDark, size: 42),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              s.ownerName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: p.textStyle(
-                                size: 15,
-                                weight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Icon(
-                            CupertinoIcons.pencil,
-                            size: 12,
-                            color: p.muted,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          Container(
-                            width: 7,
-                            height: 7,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: p.pos,
-                            ),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            'Kova Vault · AES-256 Offline',
-                            style: p.textStyle(size: 11.5, color: p.muted),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                GestureDetector(
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    widget.onClose();
-                    widget.onReplaySplash();
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.accentSoft,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          CupertinoIcons.lock_fill,
-                          size: 12,
-                          color: p.accent,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Khóa',
-                          style: p.textStyle(
-                            size: 12,
-                            weight: FontWeight.w700,
-                            color: p.accent,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        const SizedBox(height: 20),
-
-        // Group 1: Appearance
-        _groupLabel(p, 'GIAO DIỆN'),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: p.card,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: p.elev1,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        // iOS 27 Centered Header + Floating Glass Close Circle
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Row(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      _iconBadge(
-                        p.isDark
-                            ? CupertinoIcons.moon_fill
-                            : CupertinoIcons.sun_max_fill,
-                        p.isDark
-                            ? const Color(0xFF6366F1)
-                            : const Color(0xFFF59E0B),
-                      ),
-                      const SizedBox(width: 11),
-                      Text(
-                        'Chế độ màu',
-                        style: p.textStyle(size: 14, weight: FontWeight.w600),
-                      ),
-                    ],
-                  ),
-                  Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: BoxDecoration(
-                      color: p.cardSub,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final preset in ThemeModePreset.values)
-                          _segItem(
-                            p,
-                            preset.label,
-                            s.resolvedThemePreset == preset,
-                            () => vm.setThemePreset(preset),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Divider(
-                  height: 1,
-                  color: p.muted.withValues(alpha: 0.12),
+              const SizedBox(width: 38),
+              Expanded(
+                child: Text(
+                  'Cài đặt',
+                  textAlign: TextAlign.center,
+                  style: p.textStyle(size: 17, weight: FontWeight.w600),
                 ),
               ),
-              Text(
-                'Màu nhấn',
-                style: p.textStyle(
-                  size: 12,
-                  color: p.muted,
-                  weight: FontWeight.w600,
-                ),
+              _glassCircleButton(
+                p: p,
+                icon: CupertinoIcons.xmark,
+                iconSize: 15,
+                onTap: widget.onClose,
               ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 7,
-                runSpacing: 7,
-                children: AccentPreset.values.map((preset) {
-                  final on = s.accent == preset;
-                  return GestureDetector(
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      vm.setAccent(preset);
-                    },
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: on ? p.card : p.cardSub,
-                        borderRadius: BorderRadius.circular(12),
-                        border: on
-                            ? Border.all(
-                                color: Color(preset.previewColorValue),
-                                width: 1.4,
-                              )
-                            : null,
-                        boxShadow: on ? p.elevBtn : null,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 9,
-                            height: 9,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(preset.previewColorValue),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            preset.label,
-                            style: p.textStyle(
-                              size: 12,
-                              weight: on ? FontWeight.w700 : FontWeight.w500,
-                              color: on ? p.text : p.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'Kiểu thanh điều hướng',
-                style: p.textStyle(
-                  size: 12,
-                  color: p.muted,
-                  weight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: p.cardSub,
-                  borderRadius: BorderRadius.circular(14),
+            ],
+          ),
+        ),
+
+        // 1. Apple Account Style Profile Card (opens Tài khoản Kova!)
+        if (q.isEmpty) ...[
+          _iosGroup(p, [
+            InkWell(
+              onTap: () => _openSubPage(_SettingsPage.account),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 13,
                 ),
                 child: Row(
-                  children: BottomBarStyle.values.map((style) {
-                    final on = s.barStyle == style;
-                    return Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          vm.setBarStyle(style);
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          decoration: BoxDecoration(
-                            color: on ? p.card : Colors.transparent,
-                            borderRadius: BorderRadius.circular(11),
-                            boxShadow: on ? p.elevBtn : null,
-                          ),
-                          child: Center(
-                            child: Text(
-                              style.label,
-                              style: p.textStyle(
-                                size: 12,
-                                weight: on ? FontWeight.w700 : FontWeight.w500,
-                                color: on ? p.text : p.muted,
-                              ),
+                  children: [
+                    KovaAvatarCircle.fromSettings(
+                      settings: s,
+                      size: 56,
+                      isDark: p.isDark,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            s.ownerName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: p.textStyle(
+                              size: 19,
+                              weight: FontWeight.w600,
+                              letterSpacing: -0.3,
                             ),
                           ),
-                        ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Tài khoản Kova, Đồng bộ & Bảo mật',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: p.textStyle(size: 13, color: p.muted),
+                          ),
+                        ],
                       ),
-                    );
-                  }).toList(),
+                    ),
+                    const SizedBox(width: 8),
+                    Icon(
+                      CupertinoIcons.chevron_right,
+                      size: 14,
+                      color: p.muted.withValues(alpha: 0.55),
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
-        ),
+            ),
+          ]),
+          const SizedBox(height: 16),
+        ],
 
-        const SizedBox(height: 20),
-
-        // Group 2: Smart Tools, Categories, Shortcuts & Reminders
-        _groupLabel(p, 'TIỆN ÍCH THÔNG MINH & NHẮC LỊCH'),
-        Container(
-          decoration: BoxDecoration(
-            color: p.card,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: p.elev1,
+        // 2. Core iOS 27 Groups (26px cards, zero small subtitle clutter!)
+        ...buildGroup([
+          (
+            'Giao diện sáng tối oled màu nhấn liquid glass',
+            _navTile(
+              p: p,
+              icon: CupertinoIcons.circle_lefthalf_fill,
+              badgeColor: const Color(0xFF111827),
+              title: 'Giao diện',
+              trailingText: s.resolvedThemePreset.label,
+              onTap: () => _openSubPage(_SettingsPage.appearance),
+            ),
           ),
-          child: Column(
-            children: [
-              _navTile(
-                p: p,
-                icon: CupertinoIcons.square_grid_2x2_fill,
-                badgeColor: const Color(0xFF8B5CF6),
-                title: 'Danh mục tùy chỉnh',
-                trailingText: '${vm.customCategories.length} riêng',
-                onTap: () => _openSubPage(_SettingsPage.categories),
-              ),
-              _insetDivider(p),
-              _navTile(
-                p: p,
-                icon: CupertinoIcons.bolt_horizontal_circle_fill,
-                badgeColor: const Color(0xFF0EA5E9),
-                title: 'Apple Shortcuts & Phím tắt iOS',
-                trailingText: 'kova://',
-                onTap: () => _openSubPage(_SettingsPage.shortcuts),
-              ),
-              _insetDivider(p),
-              _switchTile(
-                p: p,
-                icon: CupertinoIcons.doc_on_clipboard_fill,
-                badgeColor: const Color(0xFF10B981),
-                title: 'Tự bắt tin nhắn ngân hàng',
-                subtitle: 'Gợi ý ghi ngay khi copy biến động số dư',
-                value: s.clipboardAutoDetect,
-                onChanged: vm.setClipboardAutoDetect,
-              ),
-              _insetDivider(p),
-              _switchTile(
-                p: p,
-                icon: CupertinoIcons.bell_fill,
-                badgeColor: const Color(0xFFF59E0B),
-                title: 'Nhắc ghi chi tiêu ($hh:$mm)',
-                subtitle: 'Thông báo offline hằng ngày trên iPhone',
-                value: s.dailyReminderEnabled,
-                onChanged: (v) => vm.setDailyReminder(enabled: v),
-              ),
-              if (s.dailyReminderEnabled) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(55, 0, 14, 12),
-                  child: Row(
-                    children: [20, 21, 22].map((hr) {
-                      final on = s.dailyReminderHour == hr;
-                      return GestureDetector(
-                        onTap: () => vm.setDailyReminder(
-                          enabled: true,
-                          hour: hr,
-                          minute: 0,
-                        ),
-                        child: Container(
-                          margin: const EdgeInsets.only(right: 8),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 11,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: on ? p.accentSoft : p.cardSub,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(
-                            '$hr:00',
-                            style: p.textStyle(
-                              size: 12,
-                              weight: FontWeight.w600,
-                              color: on ? p.accent : p.muted,
-                              tabular: true,
-                            ),
-                          ),
-                        ),
-                      );
-                    }).toList(),
+          (
+            'Đồng bộ Realtime cloud firebase qr',
+            _navTile(
+              p: p,
+              icon: CupertinoIcons.arrow_2_circlepath,
+              badgeColor: const Color(0xFF007AFF),
+              title: 'Đồng bộ Realtime',
+              trailingText: syncTrailing,
+              trailingColor: vm.syncStatus.state == CloudSyncState.error
+                  ? const Color(0xFFFF3B30)
+                  : null,
+              onTap: () => _openSubPage(_SettingsPage.cloudSync),
+            ),
+          ),
+          (
+            'Danh mục tùy chỉnh',
+            _navTile(
+              p: p,
+              icon: CupertinoIcons.square_grid_2x2_fill,
+              badgeColor: const Color(0xFFAF52DE),
+              title: 'Danh mục',
+              trailingText: vm.customCategories.isEmpty
+                  ? null
+                  : '${vm.customCategories.length}',
+              onTap: () => _openSubPage(_SettingsPage.categories),
+            ),
+          ),
+          (
+            'Phím tắt iOS Apple Shortcuts',
+            _navTile(
+              p: p,
+              icon: CupertinoIcons.bolt_fill,
+              badgeColor: const Color(0xFF32ADE6),
+              title: 'Phím tắt iOS',
+              onTap: () => _openSubPage(_SettingsPage.shortcuts),
+            ),
+          ),
+        ]),
+
+        ...buildGroup([
+          (
+            'Tự bắt tin nhắn ngân hàng sms',
+            _switchTile(
+              p: p,
+              icon: CupertinoIcons.chat_bubble_text_fill,
+              badgeColor: const Color(0xFF34C759),
+              title: 'Tự bắt tin nhắn NH',
+              value: s.clipboardAutoDetect,
+              onChanged: vm.setClipboardAutoDetect,
+            ),
+          ),
+          (
+            'Nhắc ghi chi tiêu thông báo',
+            _navTile(
+              p: p,
+              icon: CupertinoIcons.bell_fill,
+              badgeColor: const Color(0xFFFF3B30),
+              title: 'Nhắc ghi chi tiêu',
+              trailingText: s.dailyReminderEnabled ? '$hh:$mm' : 'Tắt',
+              onTap: () => _openSubPage(_SettingsPage.reminder),
+            ),
+          ),
+          (
+            'Nhắc lịch định kỳ hóa đơn',
+            _switchTile(
+              p: p,
+              icon: CupertinoIcons.calendar,
+              badgeColor: const Color(0xFFFF9500),
+              title: 'Nhắc lịch định kỳ',
+              value: s.billReminderEnabled,
+              onChanged: vm.setBillReminderEnabled,
+            ),
+          ),
+        ]),
+
+        ...buildGroup([
+          (
+            'Face ID Touch ID sinh trắc học bảo mật',
+            _switchTile(
+              p: p,
+              icon: vm.isTouchIdDevice
+                  ? CupertinoIcons.lock_shield_fill
+                  : CupertinoIcons.viewfinder,
+              badgeColor: const Color(0xFF34C759),
+              title: vm.biometricLabel,
+              value: s.faceIdEnabled,
+              onChanged: vm.setFaceIdEnabled,
+            ),
+          ),
+          (
+            'Che mờ đa nhiệm App Switcher',
+            _switchTile(
+              p: p,
+              icon: CupertinoIcons.eye_slash_fill,
+              badgeColor: const Color(0xFF5856D6),
+              title: 'Che mờ đa nhiệm',
+              value: s.privacyBlurOnBackground,
+              onChanged: vm.setPrivacyBlurOnBackground,
+            ),
+          ),
+          (
+            'Ẩn số dư mặc định',
+            _switchTile(
+              p: p,
+              icon: CupertinoIcons.lock_fill,
+              badgeColor: const Color(0xFF007AFF),
+              title: 'Ẩn số dư mặc định',
+              value: s.hideBalanceByDefault,
+              onChanged: vm.setHideBalanceByDefault,
+            ),
+          ),
+          (
+            'Tự động khóa',
+            _navTile(
+              p: p,
+              icon: CupertinoIcons.timer,
+              badgeColor: const Color(0xFFFF3B30),
+              title: 'Tự động khóa',
+              trailingText: _autoLockLabel(s.autoLockSeconds),
+              onTap: () => _openSubPage(_SettingsPage.autoLock),
+            ),
+          ),
+          (
+            'Đổi mật khẩu két',
+            _navTile(
+              p: p,
+              icon: CupertinoIcons.lock_rotation,
+              badgeColor: const Color(0xFFFF9500),
+              title: 'Đổi mật khẩu',
+              onTap: () => _openSubPage(_SettingsPage.changePassword),
+            ),
+          ),
+          (
+            'Khóa ứng dụng',
+            _navTile(
+              p: p,
+              icon: CupertinoIcons.lock_circle_fill,
+              badgeColor: const Color(0xFF8E8E93),
+              title: 'Khóa ứng dụng',
+              onTap: () {
+                HapticFeedback.lightImpact();
+                widget.onClose();
+                widget.onReplaySplash();
+              },
+            ),
+          ),
+        ]),
+
+        ...buildGroup([
+          (
+            'Xuất sao lưu kova aes',
+            _navTile(
+              p: p,
+              icon: CupertinoIcons.cloud_upload_fill,
+              badgeColor: const Color(0xFF34C759),
+              title: 'Xuất sao lưu (.kova)',
+              onTap: () => _openSubPage(_SettingsPage.exportBackup),
+            ),
+          ),
+          (
+            'Khôi phục sao lưu',
+            _navTile(
+              p: p,
+              icon: CupertinoIcons.cloud_download_fill,
+              badgeColor: const Color(0xFF007AFF),
+              title: 'Khôi phục sao lưu',
+              onTap: () => _openSubPage(_SettingsPage.importBackup),
+            ),
+          ),
+          (
+            'Xuất file CSV excel',
+            _navTile(
+              p: p,
+              icon: CupertinoIcons.table_fill,
+              badgeColor: const Color(0xFF5856D6),
+              title: 'Xuất file CSV',
+              onTap: _exportCsvAction,
+            ),
+          ),
+        ]),
+
+        if (q.isEmpty)
+          _iosGroup(p, [
+            if (!_confirmWipe)
+              InkWell(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _confirmWipe = true);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  child: Center(
+                    child: Text(
+                      'Xóa toàn bộ dữ liệu',
+                      style: p.textStyle(
+                        size: 16,
+                        weight: FontWeight.w500,
+                        color: const Color(0xFFFF3B30),
+                      ),
+                    ),
                   ),
                 ),
-              ],
-              _insetDivider(p),
-              _switchTile(
-                p: p,
-                icon: CupertinoIcons.calendar_badge_plus,
-                badgeColor: const Color(0xFFEC4899),
-                title: 'Nhắc lịch định kỳ & thẻ tín dụng',
-                subtitle: 'Báo trước kỳ hạn tiền nhà, gói dịch vụ, sao kê',
-                value: s.billReminderEnabled,
-                onChanged: vm.setBillReminderEnabled,
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 20),
-
-        // Group 3: Security & Auto-Lock
-        _groupLabel(p, 'BẢO MẬT & QUYỀN RIÊNG TƯ'),
-        Container(
-          decoration: BoxDecoration(
-            color: p.card,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: p.elev1,
-          ),
-          child: Column(
-            children: [
-              _switchTile(
-                p: p,
-                icon: vm.isTouchIdDevice
-                    ? CupertinoIcons.lock_shield
-                    : CupertinoIcons.viewfinder,
-                badgeColor: const Color(0xFF10B981),
-                title: 'Mở khóa bằng ${vm.biometricLabel}',
-                subtitle: 'Sử dụng sinh trắc học iPhone',
-                value: s.faceIdEnabled,
-                onChanged: vm.setFaceIdEnabled,
-              ),
-              _insetDivider(p),
-              _switchTile(
-                p: p,
-                icon: CupertinoIcons.eye_slash_fill,
-                badgeColor: const Color(0xFF6366F1),
-                title: 'Che mờ App Switcher',
-                subtitle: 'Bảo vệ số dư khi chuyển ứng dụng',
-                value: s.privacyBlurOnBackground,
-                onChanged: vm.setPrivacyBlurOnBackground,
-              ),
-              _insetDivider(p),
-              _switchTile(
-                p: p,
-                icon: CupertinoIcons.lock_shield_fill,
-                badgeColor: const Color(0xFF0EA5E9),
-                title: 'Mặc định ẩn số dư',
-                subtitle: 'Phủ sương số tiền khi vừa mở app',
-                value: s.hideBalanceByDefault,
-                onChanged: vm.setHideBalanceByDefault,
-              ),
-              _insetDivider(p),
+              )
+            else
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                padding: const EdgeInsets.all(16),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Text(
+                      'Xóa sạch toàn bộ ví, giao dịch, hũ tiết kiệm và hạn mức?',
+                      textAlign: TextAlign.center,
+                      style: p.textStyle(
+                        size: 13.5,
+                        weight: FontWeight.w500,
+                        color: const Color(0xFFFF3B30),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
                     Row(
                       children: [
-                        _iconBadge(
-                          CupertinoIcons.timer,
-                          const Color(0xFFEF4444),
-                        ),
-                        const SizedBox(width: 11),
-                        Text(
-                          'Tự khóa khi rời ứng dụng',
-                          style: p.textStyle(size: 14, weight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: p.cardSub,
-                        borderRadius: BorderRadius.circular(13),
-                      ),
-                      child: Row(
-                        children: [
-                          for (final opt in [
-                            (0, 'Tắt'),
-                            (1, 'Ngay'),
-                            (60, '1 phút'),
-                            (300, '5 phút'),
-                          ])
-                            Expanded(
-                              child: GestureDetector(
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  vm.setAutoLockSeconds(opt.$1);
-                                },
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 160),
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 7,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: s.autoLockSeconds == opt.$1
-                                        ? p.card
-                                        : Colors.transparent,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Center(
-                                    child: Text(
-                                      opt.$2,
-                                      style: p.textStyle(
-                                        size: 11.5,
-                                        weight: s.autoLockSeconds == opt.$1
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                        color: s.autoLockSeconds == opt.$1
-                                            ? p.text
-                                            : p.muted,
-                                      ),
-                                    ),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () => setState(() => _confirmWipe = false),
+                            child: Container(
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: p.cardSub,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Center(
+                                child: Text(
+                                  'Hủy',
+                                  style: p.textStyle(
+                                    size: 14.5,
+                                    weight: FontWeight.w600,
                                   ),
                                 ),
                               ),
                             ),
-                        ],
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () async {
+                              HapticFeedback.heavyImpact();
+                              await vm.clearAllData();
+                              widget.onClose();
+                            },
+                            child: Container(
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFF3B30),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: const Center(
+                                child: Text(
+                                  'Xóa sạch',
+                                  style: TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+          ]),
+      ],
+    );
+  }
+
+  /// Exact Apple Account style Profile Screen ("Tài khoản Kova")
+  Widget _buildAccountView(KovaPalette p) {
+    final vm = widget.viewModel;
+    final s = vm.settings;
+    final devName = vm.syncConfig.deviceName.trim().isNotEmpty
+        ? vm.syncConfig.deviceName.trim()
+        : vm.deviceCapabilities.deviceName;
+    final walletSummary = vm.wallets.isEmpty
+        ? 'Chưa có'
+        : (vm.wallets.length == 1
+              ? vm.wallets.first.name
+              : '${vm.wallets.length} ví');
+    final syncTrailing = switch (vm.syncStatus.state) {
+      CloudSyncState.connected => 'Đang bật',
+      CloudSyncState.connecting || CloudSyncState.syncing => 'Đang sync',
+      CloudSyncState.offline => 'Chờ mạng',
+      CloudSyncState.error => 'Lỗi',
+      CloudSyncState.disabled => 'Tắt',
+    };
+
+    return Column(
+      key: const ValueKey('settings_account'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _subHeader(p, 'Tài khoản Kova', backTarget: _SettingsPage.main),
+        const SizedBox(height: 10),
+
+        // Centered Hero Circular Avatar + Bold Name (Exact Apple Account Layout!)
+        Center(
+          child: Column(
+            children: [
+              GestureDetector(
+                onTap: _openAvatarPickerModal,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    KovaAvatarCircle.fromSettings(
+                      settings: s,
+                      size: 98,
+                      isDark: p.isDark,
+                    ),
+                    Positioned(
+                      right: -2,
+                      bottom: 0,
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _iosBlue(p),
+                          border: Border.all(
+                            color: s.isOledBlack
+                                ? const Color(0xFF000000)
+                                : (p.isDark
+                                      ? const Color(0xFF08090D)
+                                      : const Color(0xFFF2F2F7)),
+                            width: 2.5,
+                          ),
+                        ),
+                        child: const Icon(
+                          CupertinoIcons.camera_fill,
+                          size: 13,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              _insetDivider(p),
-              _navTile(
-                p: p,
-                icon: CupertinoIcons.lock_rotation,
-                badgeColor: const Color(0xFFF59E0B),
-                title: 'Đổi mật khẩu két',
-                trailingText: vm.isUsingDefaultPassword ? 'Mặc định' : null,
-                onTap: () => _openSubPage(_SettingsPage.changePassword),
+              const SizedBox(height: 12),
+              GestureDetector(
+                onTap: () => _openSubPage(
+                  _SettingsPage.editProfile,
+                  backTo: _SettingsPage.account,
+                ),
+                child: Text(
+                  s.ownerName,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: p.textStyle(
+                    size: 26,
+                    weight: FontWeight.w700,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                'Kova Private Vault · AES-256',
+                style: p.textStyle(size: 14.5, color: p.muted),
               ),
             ],
           ),
         ),
 
-        const SizedBox(height: 20),
+        const SizedBox(height: 22),
 
-        // Group 4: Realtime Cloud Sync, Offline Backup & Wipe
-        _groupLabel(p, 'ĐỒNG BỘ REALTIME & SAO LƯU'),
-        Container(
-          decoration: BoxDecoration(
-            color: p.card,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: p.elev1,
+        // Group 1: Gray Apple Account Squircles (Info, Security, Wallets, Recurring)
+        _iosGroup(p, [
+          _navTile(
+            p: p,
+            icon: CupertinoIcons.person_crop_rectangle_fill,
+            badgeColor: const Color(0xFF8E8E93),
+            title: 'Thông tin cá nhân',
+            onTap: () => _openSubPage(
+              _SettingsPage.editProfile,
+              backTo: _SettingsPage.account,
+            ),
           ),
-          child: Column(
-            children: [
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _openSubPage(_SettingsPage.cloudSync),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  child: Row(
-                    children: [
-                      _iconBadge(
-                        CupertinoIcons.arrow_2_circlepath_circle_fill,
-                        const Color(0xFF0EA5E9),
+          _insetDivider(p),
+          _navTile(
+            p: p,
+            icon: CupertinoIcons.lock_shield_fill,
+            badgeColor: const Color(0xFF8E8E93),
+            title: 'Đăng nhập & Bảo mật',
+            onTap: () => _openSubPage(
+              _SettingsPage.security,
+              backTo: _SettingsPage.account,
+            ),
+          ),
+          _insetDivider(p),
+          _navTile(
+            p: p,
+            icon: CupertinoIcons.creditcard_fill,
+            badgeColor: const Color(0xFF8E8E93),
+            title: 'Ví & Thanh toán',
+            trailingText: walletSummary,
+            onTap: () {
+              vm.setActiveTab(2);
+              widget.onClose();
+            },
+          ),
+          _insetDivider(p),
+          _navTile(
+            p: p,
+            icon: CupertinoIcons.repeat,
+            badgeColor: const Color(0xFF8E8E93),
+            title: 'Khoản định kỳ',
+            trailingText: vm.recurringBills.isEmpty
+                ? null
+                : '${vm.recurringBills.length} gói',
+            onTap: () {
+              vm.setActiveTab(2);
+              widget.onClose();
+            },
+          ),
+        ]),
+
+        const SizedBox(height: 16),
+
+        // Group 2: Cloud Sync & Encrypted Vault Backup
+        _iosGroup(p, [
+          _navTile(
+            p: p,
+            icon: CupertinoIcons.cloud_fill,
+            badgeColor: const Color(0xFF38BDF8),
+            title: 'Đồng bộ Cloud',
+            trailingText: syncTrailing,
+            trailingColor: vm.syncStatus.state == CloudSyncState.error
+                ? const Color(0xFFFF3B30)
+                : null,
+            onTap: () => _openSubPage(
+              _SettingsPage.cloudSync,
+              backTo: _SettingsPage.account,
+            ),
+          ),
+          _insetDivider(p),
+          _navTile(
+            p: p,
+            icon: CupertinoIcons.cloud_upload_fill,
+            badgeColor: const Color(0xFF34C759),
+            title: 'Sao lưu mã hóa',
+            trailingText: '.kova',
+            onTap: () => _openSubPage(
+              _SettingsPage.exportBackup,
+              backTo: _SettingsPage.account,
+            ),
+          ),
+          _insetDivider(p),
+          _navTile(
+            p: p,
+            icon: CupertinoIcons.cloud_download_fill,
+            badgeColor: const Color(0xFF007AFF),
+            title: 'Khôi phục dữ liệu',
+            onTap: () => _openSubPage(
+              _SettingsPage.importBackup,
+              backTo: _SettingsPage.account,
+            ),
+          ),
+          _insetDivider(p),
+          _navTile(
+            p: p,
+            icon: CupertinoIcons.table_fill,
+            badgeColor: const Color(0xFF111827),
+            title: 'Xuất bảng CSV',
+            onTap: _exportCsvAction,
+          ),
+        ]),
+
+        const SizedBox(height: 16),
+
+        // Group 3: Exact Apple "This iPhone" Device Card
+        _iosGroup(p, [
+          InkWell(
+            onTap: () => _openSubPage(
+              _SettingsPage.cloudSync,
+              backTo: _SettingsPage.account,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 28,
+                    height: 40,
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: p.isDark
+                            ? const Color(0xFF636366)
+                            : const Color(0xFF1F2937),
+                        width: 1.8,
                       ),
-                      const SizedBox(width: 11),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Đồng bộ Realtime giữa các máy',
-                              style: p.textStyle(
-                                size: 14,
-                                weight: FontWeight.w600,
-                              ),
-                            ),
-                            if (vm.syncStatus.lastSyncedMs > 0 &&
-                                vm.syncConfig.enabled)
-                              Text(
-                                vm.syncStatus.lastSyncedDeviceName.isNotEmpty
-                                    ? 'Từ ${vm.syncStatus.lastSyncedDeviceName}'
-                                    : 'Đã đồng bộ AES-256 E2EE',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: p.textStyle(size: 11.5, color: p.muted),
-                              ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: switch (vm.syncStatus.state) {
-                            CloudSyncState.connected => p.pos,
-                            CloudSyncState.connecting ||
-                            CloudSyncState.syncing =>
-                              const Color(0xFF0EA5E9),
-                            CloudSyncState.offline => const Color(0xFFF59E0B),
-                            CloudSyncState.error => p.neg,
-                            CloudSyncState.disabled => p.muted,
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        switch (vm.syncStatus.state) {
-                          CloudSyncState.connected => 'Bật',
-                          CloudSyncState.connecting ||
-                          CloudSyncState.syncing =>
-                            'Đang sync',
-                          CloudSyncState.offline => 'Chờ mạng',
-                          CloudSyncState.error => 'Lỗi',
-                          CloudSyncState.disabled => 'Tắt',
-                        },
-                        style: p.textStyle(
-                          size: 12,
-                          weight: FontWeight.w600,
-                          color: vm.syncStatus.state == CloudSyncState.error
-                              ? p.neg
-                              : p.muted,
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Icon(
-                        CupertinoIcons.chevron_right,
-                        size: 14,
-                        color: p.muted.withValues(alpha: 0.65),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              _insetDivider(p),
-              _navTile(
-                p: p,
-                icon: CupertinoIcons.cloud_upload_fill,
-                badgeColor: const Color(0xFF10B981),
-                title: 'Xuất file sao lưu AES-256 (.kova)',
-                onTap: () => _openSubPage(_SettingsPage.exportBackup),
-              ),
-              _insetDivider(p),
-              _navTile(
-                p: p,
-                icon: CupertinoIcons.cloud_download_fill,
-                badgeColor: const Color(0xFF3B82F6),
-                title: 'Khôi phục từ file hoặc chuỗi sao lưu',
-                onTap: () => _openSubPage(_SettingsPage.importBackup),
-              ),
-              _insetDivider(p),
-              _navTile(
-                p: p,
-                icon: CupertinoIcons.table_fill,
-                badgeColor: const Color(0xFF8B5CF6),
-                title: 'Xuất bảng giao dịch CSV',
-                onTap: () async {
-                  final csv = vm.exportCsv();
-                  final now = DateTime.now();
-                  final name =
-                      'kova_giaodich_${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}.csv';
-                  final shared = await vm.nativeService.shareFile(
-                    filename: name,
-                    content: csv,
-                    subject: 'Bảng giao dịch Kova CSV',
-                  );
-                  if (!shared) {
-                    await Clipboard.setData(ClipboardData(text: csv));
-                    vm.showToast('Đã sao chép bảng CSV giao dịch');
-                  }
-                },
-              ),
-              _insetDivider(p),
-              if (!_confirmWipe)
-                _navTile(
-                  p: p,
-                  icon: CupertinoIcons.trash_fill,
-                  badgeColor: p.neg,
-                  title: 'Xóa toàn bộ dữ liệu',
-                  titleColor: p.neg,
-                  onTap: () => setState(() => _confirmWipe = true),
-                )
-              else
-                Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'Xóa sạch toàn bộ ví, giao dịch, hũ tiết kiệm, sổ nợ và hạn mức?',
-                        style: p.textStyle(
-                          size: 12.5,
-                          weight: FontWeight.w600,
-                          color: p.neg,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () => setState(() => _confirmWipe = false),
-                              child: Container(
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: p.cardSub,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    'Hủy',
-                                    style: p.textStyle(
-                                      size: 13,
-                                      weight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: GestureDetector(
-                              onTap: () async {
-                                HapticFeedback.heavyImpact();
-                                await vm.clearAllData();
-                                widget.onClose();
-                              },
-                              child: Container(
-                                height: 40,
-                                decoration: BoxDecoration(
-                                  color: p.neg,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Center(
-                                  child: Text(
-                                    'Xác nhận xóa sạch',
-                                    style: p.textStyle(
-                                      size: 13,
-                                      weight: FontWeight.w700,
-                                      color: Colors.white,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFF38BDF8),
+                          Color(0xFFFB7185),
+                          Color(0xFFFDE68A),
                         ],
                       ),
-                    ],
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          width: 10,
+                          height: 2,
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                        ),
+                        Container(
+                          width: 10,
+                          height: 1.5,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-            ],
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          devName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: p.textStyle(
+                            size: 16,
+                            weight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          vm.isTouchIdDevice
+                              ? 'Thiết bị này · Touch ID'
+                              : 'Thiết bị này · Face ID',
+                          style: p.textStyle(size: 13, color: p.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    CupertinoIcons.chevron_right,
+                    size: 14,
+                    color: p.muted.withValues(alpha: 0.55),
+                  ),
+                ],
+              ),
+            ),
           ),
-        ),
+        ]),
       ],
     );
   }
 
+  /// Dedicated Security sub-page reachable from Apple Account ("Đăng nhập & Bảo mật")
+  Widget _buildSecurityView(KovaPalette p) {
+    final vm = widget.viewModel;
+    final s = vm.settings;
+    return Column(
+      key: const ValueKey('settings_security'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _subHeader(p, 'Đăng nhập & Bảo mật'),
+        const SizedBox(height: 16),
+        _iosGroup(p, [
+          _switchTile(
+            p: p,
+            icon: vm.isTouchIdDevice
+                ? CupertinoIcons.lock_shield_fill
+                : CupertinoIcons.viewfinder,
+            badgeColor: const Color(0xFF34C759),
+            title: vm.biometricLabel,
+            value: s.faceIdEnabled,
+            onChanged: vm.setFaceIdEnabled,
+          ),
+          _insetDivider(p),
+          _switchTile(
+            p: p,
+            icon: CupertinoIcons.eye_slash_fill,
+            badgeColor: const Color(0xFF5856D6),
+            title: 'Che mờ đa nhiệm',
+            value: s.privacyBlurOnBackground,
+            onChanged: vm.setPrivacyBlurOnBackground,
+          ),
+          _insetDivider(p),
+          _switchTile(
+            p: p,
+            icon: CupertinoIcons.lock_fill,
+            badgeColor: const Color(0xFF007AFF),
+            title: 'Ẩn số dư mặc định',
+            value: s.hideBalanceByDefault,
+            onChanged: vm.setHideBalanceByDefault,
+          ),
+          _insetDivider(p),
+          _navTile(
+            p: p,
+            icon: CupertinoIcons.timer,
+            badgeColor: const Color(0xFFFF3B30),
+            title: 'Tự động khóa',
+            trailingText: _autoLockLabel(s.autoLockSeconds),
+            onTap: () => _openSubPage(
+              _SettingsPage.autoLock,
+              backTo: _SettingsPage.security,
+            ),
+          ),
+          _insetDivider(p),
+          _navTile(
+            p: p,
+            icon: CupertinoIcons.lock_rotation,
+            badgeColor: const Color(0xFFFF9500),
+            title: 'Đổi mật khẩu két',
+            onTap: () => _openSubPage(
+              _SettingsPage.changePassword,
+              backTo: _SettingsPage.security,
+            ),
+          ),
+        ]),
+      ],
+    );
+  }
+
+  /// Exact iOS 27 Appearance Screen with 3 Visual Mini-iPhone Previews (`Sáng` / `Tối` / `OLED`)
+  Widget _buildAppearanceView(KovaPalette p) {
+    final vm = widget.viewModel;
+    final s = vm.settings;
+    final blue = _iosBlue(p);
+
+    Widget miniPhoneOption(ThemeModePreset preset) {
+      final selected = s.resolvedThemePreset == preset;
+      final List<Color> wallpaper = switch (preset) {
+        ThemeModePreset.light => [
+          const Color(0xFFD9F2EC),
+          const Color(0xFF8BD8C7),
+          p.accent,
+        ],
+        ThemeModePreset.dark => const [
+          Color(0xFF1E2B38),
+          Color(0xFF0E2A22),
+          Color(0xFF07090F),
+        ],
+        ThemeModePreset.oled => const [
+          Color(0xFF14161D),
+          Color(0xFF050507),
+          Color(0xFF000000),
+        ],
+      };
+      final miniGlass = preset == ThemeModePreset.light
+          ? Colors.white.withValues(alpha: 0.65)
+          : Colors.white.withValues(alpha: 0.14);
+
+      return GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          vm.setThemePreset(preset);
+        },
+        child: Column(
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: 68,
+              height: 122,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: wallpaper,
+                ),
+                border: Border.all(
+                  color: selected ? blue : p.muted.withValues(alpha: 0.25),
+                  width: selected ? 2.2 : 1.0,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.18),
+                    blurRadius: 12,
+                    offset: const Offset(0, 5),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    '9:41',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        height: 22,
+                        decoration: BoxDecoration(
+                          color: miniGlass,
+                          borderRadius: BorderRadius.circular(7),
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Container(
+                        height: 11,
+                        width: 40,
+                        decoration: BoxDecoration(
+                          color: miniGlass,
+                          borderRadius: BorderRadius.circular(5),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 9),
+            Text(
+              preset.label,
+              style: p.textStyle(size: 14, weight: FontWeight.w500),
+            ),
+            const SizedBox(height: 6),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: 22,
+              height: 22,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: selected ? blue : Colors.transparent,
+                border: selected
+                    ? null
+                    : Border.all(
+                        color: p.muted.withValues(alpha: 0.55),
+                        width: 1.6,
+                      ),
+              ),
+              child: selected
+                  ? const Icon(
+                      CupertinoIcons.checkmark_alt,
+                      size: 14,
+                      color: Colors.white,
+                    )
+                  : null,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      key: const ValueKey('settings_appearance'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _subHeader(p, 'Giao diện'),
+        const SizedBox(height: 14),
+
+        // 1. Visual 3-Phone Theme Picker Card (Exact iOS 27 Appearance!)
+        _iosGroup(p, [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 22, 12, 20),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                for (final preset in ThemeModePreset.values)
+                  miniPhoneOption(preset),
+              ],
+            ),
+          ),
+        ]),
+
+        const SizedBox(height: 16),
+
+        // 2. Luxury Accent Color Swatch Card
+        _iosGroup(p, [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            child: Row(
+              children: AccentPreset.values.map((preset) {
+                final on = s.accent == preset;
+                final dotColor = Color(preset.previewColorValue);
+                return Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      vm.setAccent(preset);
+                    },
+                    child: Column(
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: dotColor,
+                            border: on
+                                ? Border.all(
+                                    color: p.isDark
+                                        ? Colors.white
+                                        : const Color(0xFF0F172A),
+                                    width: 2.4,
+                                  )
+                                : null,
+                          ),
+                          child: on
+                              ? const Icon(
+                                  CupertinoIcons.checkmark_alt,
+                                  size: 16,
+                                  color: Colors.white,
+                                )
+                              : null,
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          preset.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: p.textStyle(
+                            size: 11.5,
+                            weight: on ? FontWeight.w600 : FontWeight.w400,
+                            color: on ? p.text : p.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ]),
+
+        const SizedBox(height: 16),
+
+        // 3. Liquid Glass Bottom Dock Style Card
+        _iosGroup(p, [
+          for (var i = 0; i < BottomBarStyle.values.length; i++) ...[
+            if (i > 0) _insetDivider(p, indent: 18),
+            _checkRow(
+              p: p,
+              title: 'Thanh điều hướng ${BottomBarStyle.values[i].label}',
+              selected: s.barStyle == BottomBarStyle.values[i],
+              onTap: () => vm.setBarStyle(BottomBarStyle.values[i]),
+            ),
+          ],
+        ]),
+      ],
+    );
+  }
+
+  Widget _buildReminderView(KovaPalette p) {
+    final vm = widget.viewModel;
+    final s = vm.settings;
+    return Column(
+      key: const ValueKey('settings_reminder'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _subHeader(p, 'Nhắc ghi chi tiêu'),
+        const SizedBox(height: 16),
+        _iosGroup(p, [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Thông báo hằng ngày',
+                    style: p.textStyle(size: 16, weight: FontWeight.w400),
+                  ),
+                ),
+                _Ios27PillSwitch(
+                  value: s.dailyReminderEnabled,
+                  onChanged: (v) => vm.setDailyReminder(enabled: v),
+                ),
+              ],
+            ),
+          ),
+        ]),
+        if (s.dailyReminderEnabled) ...[
+          const SizedBox(height: 20),
+          _iosGroup(p, [
+            for (final (i, hr) in [19, 20, 21, 22].indexed) ...[
+              if (i > 0) _insetDivider(p, indent: 16),
+              _checkRow(
+                p: p,
+                title: '$hr:00 mỗi tối',
+                selected: s.dailyReminderHour == hr,
+                onTap: () =>
+                    vm.setDailyReminder(enabled: true, hour: hr, minute: 0),
+              ),
+            ],
+          ]),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildAutoLockView(KovaPalette p) {
+    final vm = widget.viewModel;
+    final s = vm.settings;
+    const options = [
+      (0, 'Tắt'),
+      (1, 'Ngay lập tức'),
+      (60, 'Sau 1 phút'),
+      (300, 'Sau 5 phút'),
+    ];
+    return Column(
+      key: const ValueKey('settings_autolock'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _subHeader(p, 'Tự động khóa'),
+        const SizedBox(height: 16),
+        _iosGroup(p, [
+          for (var i = 0; i < options.length; i++) ...[
+            if (i > 0) _insetDivider(p, indent: 16),
+            _checkRow(
+              p: p,
+              title: options[i].$2,
+              selected: s.autoLockSeconds == options[i].$1,
+              onTap: () => vm.setAutoLockSeconds(options[i].$1),
+            ),
+          ],
+        ]),
+      ],
+    );
+  }
+
+  Widget _checkRow({
+    required KovaPalette p,
+    required String title,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: p.textStyle(size: 16, weight: FontWeight.w400),
+              ),
+            ),
+            if (selected)
+              Icon(
+                CupertinoIcons.checkmark_alt,
+                size: 19,
+                color: _iosBlue(p),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildEditProfileView(KovaPalette p) {
+    final s = widget.viewModel.settings;
     return Column(
       key: const ValueKey('settings_profile'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _subHeader(p, 'Tên hiển thị'),
-        const SizedBox(height: 14),
-        Text(
-          'Tên này sẽ hiển thị trên màn hình đăng nhập, thẻ Kova Private và thanh đầu trang.',
-          style: p.textStyle(size: 12.5, color: p.muted, height: 1.4),
-        ),
-        const SizedBox(height: 14),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-          decoration: BoxDecoration(
-            color: p.card,
-            borderRadius: BorderRadius.circular(18),
-            boxShadow: p.elev1,
-          ),
-          child: TextField(
-            controller: _ownerNameCtrl,
-            autofocus: true,
-            style: p.textStyle(size: 15, weight: FontWeight.w600),
-            decoration: InputDecoration(
-              border: InputBorder.none,
-              hintText: 'Nhập tên của bạn',
-              hintStyle: p.textStyle(size: 14, color: p.muted),
+        _subHeader(p, 'Thông tin cá nhân'),
+        const SizedBox(height: 16),
+        Center(
+          child: GestureDetector(
+            onTap: _openAvatarPickerModal,
+            child: Column(
+              children: [
+                KovaAvatarCircle.fromSettings(
+                  settings: s,
+                  size: 86,
+                  isDark: p.isDark,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Đổi ảnh đại diện',
+                  style: p.textStyle(
+                    size: 14.5,
+                    weight: FontWeight.w600,
+                    color: _iosBlue(p),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
+        const SizedBox(height: 18),
+        _iosGroup(p, [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: TextField(
+              controller: _ownerNameCtrl,
+              autofocus: true,
+              style: p.textStyle(size: 16, weight: FontWeight.w500),
+              decoration: InputDecoration(
+                border: InputBorder.none,
+                hintText: 'Nhập tên của bạn',
+                hintStyle: p.textStyle(size: 15, color: p.muted),
+              ),
+            ),
+          ),
+        ]),
         const SizedBox(height: 18),
         GestureDetector(
           onTap: () async {
             final name = _ownerNameCtrl.text.trim();
             if (name.isEmpty) return;
             await widget.viewModel.setOwnerName(name);
-            if (mounted) _openSubPage(_SettingsPage.main);
+            if (mounted) _openSubPage(_returnPage);
           },
           child: Container(
             height: 48,
@@ -1058,9 +1665,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
             ),
             child: Center(
               child: Text(
-                'Lưu tên hiển thị',
+                'Lưu thông tin',
                 style: p.textStyle(
-                  size: 14,
+                  size: 15,
                   weight: FontWeight.w600,
                   color: p.brandFg,
                 ),
@@ -2425,37 +3032,38 @@ class _SettingsSheetState extends State<SettingsSheet> {
     );
   }
 
-  Widget _subHeader(KovaPalette p, String title) {
-    return Row(
-      children: [
-        GestureDetector(
-          onTap: () => _openSubPage(_SettingsPage.main),
-          child: Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: p.card),
-            child: Icon(CupertinoIcons.back, size: 17, color: p.text),
+  Widget _subHeader(
+    KovaPalette p,
+    String title, {
+    _SettingsPage? backTarget,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        children: [
+          _glassCircleButton(
+            p: p,
+            icon: CupertinoIcons.chevron_back,
+            iconSize: 18,
+            onTap: () => _openSubPage(backTarget ?? _returnPage),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: p.textStyle(size: 19, weight: FontWeight.w700),
+          Expanded(
+            child: Text(
+              title,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: p.textStyle(size: 17, weight: FontWeight.w600),
+            ),
           ),
-        ),
-        GestureDetector(
-          onTap: widget.onClose,
-          child: Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: p.card),
-            child: Icon(CupertinoIcons.xmark, size: 15, color: p.muted),
+          _glassCircleButton(
+            p: p,
+            icon: CupertinoIcons.xmark,
+            iconSize: 15,
+            onTap: widget.onClose,
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
@@ -2503,65 +3111,43 @@ class _SettingsSheetState extends State<SettingsSheet> {
     );
   }
 
-  Widget _groupLabel(KovaPalette p, String text) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 10, bottom: 8),
-      child: Text(
-        text,
-        style: p.textStyle(
-          size: 11,
-          weight: FontWeight.w700,
-          color: p.muted,
-          letterSpacing: 0.9,
-        ),
-      ),
-    );
-  }
-
+  /// Glossy iOS 27 30x30 rounded-square settings icon tile with subtle top sheen.
   Widget _iconBadge(IconData icon, Color bg) {
     return Container(
       width: 30,
       height: 30,
       decoration: BoxDecoration(
-        color: bg.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(9),
-      ),
-      child: Icon(icon, size: 16, color: bg),
-    );
-  }
-
-  Widget _segItem(KovaPalette p, String label, bool on, VoidCallback onTap) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        decoration: BoxDecoration(
-          color: on ? p.card : Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
-          boxShadow: on ? p.elevBtn : null,
+        color: bg,
+        borderRadius: BorderRadius.circular(8.5),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Color.lerp(bg, Colors.white, 0.16)!,
+            bg,
+          ],
         ),
-        child: Text(
-          label,
-          style: p.textStyle(
-            size: 12.5,
-            weight: on ? FontWeight.w700 : FontWeight.w500,
-            color: on ? p.text : p.muted,
+        boxShadow: [
+          BoxShadow(
+            color: bg.withValues(alpha: 0.22),
+            blurRadius: 4,
+            offset: const Offset(0, 1.5),
           ),
-        ),
+        ],
       ),
+      child: Icon(icon, size: 16.5, color: Colors.white),
     );
   }
 
-  Widget _insetDivider(KovaPalette p) {
+  Widget _insetDivider(KovaPalette p, {double indent = 60}) {
     return Divider(
-      height: 1,
-      indent: 55,
-      endIndent: 14,
-      color: p.muted.withValues(alpha: 0.12),
+      height: 0.5,
+      thickness: 0.5,
+      indent: indent,
+      endIndent: 16,
+      color: p.isDark
+          ? Colors.white.withValues(alpha: 0.09)
+          : const Color(0xFF3C3C43).withValues(alpha: 0.14),
     );
   }
 
@@ -2570,34 +3156,25 @@ class _SettingsSheetState extends State<SettingsSheet> {
     required IconData icon,
     required Color badgeColor,
     required String title,
-    required String subtitle,
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       child: Row(
         children: [
           _iconBadge(icon, badgeColor),
-          const SizedBox(width: 11),
+          const SizedBox(width: 14),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: p.textStyle(size: 14, weight: FontWeight.w600),
-                ),
-                const SizedBox(height: 1),
-                Text(subtitle, style: p.textStyle(size: 11.5, color: p.muted)),
-              ],
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: p.textStyle(size: 16, weight: FontWeight.w400),
             ),
           ),
-          CupertinoSwitch(
-            value: value,
-            activeTrackColor: p.accent,
-            onChanged: onChanged,
-          ),
+          const SizedBox(width: 8),
+          _Ios27PillSwitch(value: value, onChanged: onChanged),
         ],
       ),
     );
@@ -2610,35 +3187,537 @@ class _SettingsSheetState extends State<SettingsSheet> {
     required String title,
     required VoidCallback onTap,
     String? trailingText,
-    Color? titleColor,
+    Color? trailingColor,
   }) {
     return InkWell(
-      borderRadius: BorderRadius.circular(20),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
         child: Row(
           children: [
             _iconBadge(icon, badgeColor),
-            const SizedBox(width: 11),
+            const SizedBox(width: 14),
             Expanded(
               child: Text(
                 title,
-                style: p.textStyle(
-                  size: 14,
-                  weight: FontWeight.w600,
-                  color: titleColor ?? p.text,
-                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: p.textStyle(size: 16, weight: FontWeight.w400),
               ),
             ),
             if (trailingText != null) ...[
+              const SizedBox(width: 8),
               Text(
                 trailingText,
-                style: p.textStyle(size: 12, color: p.muted),
+                style: p.textStyle(
+                  size: 15.5,
+                  color: trailingColor ?? p.muted,
+                ),
               ),
-              const SizedBox(width: 4),
             ],
-            Icon(CupertinoIcons.chevron_right, size: 14, color: p.muted),
+            const SizedBox(width: 6),
+            Icon(
+              CupertinoIcons.chevron_right,
+              size: 14,
+              color: p.muted.withValues(alpha: 0.55),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Signature iOS 26/27 elongated Liquid Glass pill toggle switch.
+class _Ios27PillSwitch extends StatelessWidget {
+  const _Ios27PillSwitch({
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = KovaThemeScope.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onChanged(!value);
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        width: 58,
+        height: 28,
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(999),
+          color: value
+              ? const Color(0xFF34C759)
+              : (p.isDark
+                    ? const Color(0x57787880)
+                    : const Color(0x2E787880)),
+        ),
+        child: AnimatedAlign(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            width: 34,
+            height: 24,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              color: Colors.white,
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x29000000),
+                  blurRadius: 6,
+                  offset: Offset(0, 2),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Exact Apple Account / Contacts Native-Style Avatar Picker Modal Sheet
+/// (Camera, Photo Library, Pastel Monograms, Emoji Characters, Kova Logo Reset).
+class _AvatarPickerSheet extends StatefulWidget {
+  const _AvatarPickerSheet({
+    required this.viewModel,
+    required this.onClose,
+  });
+
+  final KovaViewModel viewModel;
+  final VoidCallback onClose;
+
+  @override
+  State<_AvatarPickerSheet> createState() => _AvatarPickerSheetState();
+}
+
+class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
+  late String _type;
+  late String _value;
+  late int _colorValue;
+  String _cachedPhotoB64 = '';
+  bool _picking = false;
+
+  static const _pastelColors = [
+    0xFFB5D3D5,
+    0xFFF29BB8,
+    0xFFD1A397,
+    0xFFA5B4FC,
+  ];
+
+  static const _characterAvatars = [
+    ('🐻', 0xFFFDE68A),
+    ('🐱', 0xFFFECDD3),
+    ('🦊', 0xFFFED7AA),
+    ('🐼', 0xFFE2E8F0),
+    ('🦁', 0xFFFEF08A),
+    ('🦉', 0xFFDDD6FE),
+    ('🦈', 0xFFBAE6FD),
+  ];
+
+  static const _moreAvatars = [
+    ('😊', 0xFFFDE68A),
+    ('🏖️', 0xFFBAE6FD),
+    ('⚽', 0xFFDDD6FE),
+    ('💎', 0xFFA7F3D0),
+    ('🚀', 0xFFC7D2FE),
+    ('☕', 0xFFF5D0C5),
+    ('🌿', 0xFFBBF7D0),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    final s = widget.viewModel.settings;
+    _type = s.avatarType;
+    _value = s.avatarValue;
+    _colorValue = s.avatarColorValue;
+    if (_type == 'photo' && _value.isNotEmpty) {
+      _cachedPhotoB64 = _value;
+    }
+  }
+
+  bool get _hasChanges {
+    final s = widget.viewModel.settings;
+    return _type != s.avatarType ||
+        _value != s.avatarValue ||
+        _colorValue != s.avatarColorValue;
+  }
+
+  Future<void> _pickPhoto({required bool useCamera}) async {
+    if (_picking) return;
+    HapticFeedback.selectionClick();
+    if (!widget.viewModel.nativeService.isNativeIos) {
+      widget.viewModel.showToast(
+        'Chọn ảnh từ Camera / Thư viện hoạt động trực tiếp trên iPhone (iOS)',
+      );
+      return;
+    }
+    setState(() => _picking = true);
+    final b64 = await widget.viewModel.nativeService.pickAvatarPhoto(
+      useCamera: useCamera,
+    );
+    if (!mounted) return;
+    setState(() {
+      _picking = false;
+      if (b64 != null && b64.isNotEmpty) {
+        _cachedPhotoB64 = b64;
+        _type = 'photo';
+        _value = b64;
+      }
+    });
+  }
+
+  void _cycleMonogram() {
+    HapticFeedback.selectionClick();
+    final curIdx = _type == 'monogram' ? _pastelColors.indexOf(_colorValue) : -1;
+    final nextColor = _pastelColors[(curIdx + 1) % _pastelColors.length];
+    setState(() {
+      _type = 'monogram';
+      _value = KovaAvatarCircle.initialsOf(widget.viewModel.settings.ownerName);
+      _colorValue = nextColor;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = KovaThemeScope.of(context);
+    final vm = widget.viewModel;
+    final ownerName = vm.settings.ownerName;
+    final blue = p.isDark ? const Color(0xFF0A84FF) : const Color(0xFF007AFF);
+    final blueSoft = blue.withValues(alpha: p.isDark ? 0.20 : 0.13);
+    final sheetBg = vm.settings.isOledBlack
+        ? const Color(0xFF0E0E10)
+        : (p.isDark ? const Color(0xFF141417) : const Color(0xFFFFFFFF));
+    final initials = KovaAvatarCircle.initialsOf(ownerName);
+
+    Widget actionCircle(IconData icon, VoidCallback onTap) {
+      return GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 64,
+          height: 64,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: blueSoft),
+          child: Icon(icon, size: 26, color: blue),
+        ),
+      );
+    }
+
+    Widget selectableCircle({
+      required String t,
+      required String v,
+      required int c,
+    }) {
+      final selected = _type == t && _value == v && (_type != 'monogram' || _colorValue == c);
+      return GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          setState(() {
+            _type = t;
+            _value = v;
+            _colorValue = c;
+          });
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          padding: EdgeInsets.all(selected ? 2.5 : 0),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: selected ? Border.all(color: blue, width: 2.5) : null,
+          ),
+          child: KovaAvatarCircle(
+            ownerName: ownerName,
+            avatarType: t,
+            avatarValue: v,
+            avatarColorValue: c,
+            size: selected ? 59 : 64,
+            isDark: p.isDark,
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.90,
+      ),
+      decoration: BoxDecoration(
+        color: sheetBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Apple Cancel / Done Modal Header
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  GestureDetector(
+                    onTap: widget.onClose,
+                    child: Text(
+                      'Hủy',
+                      style: p.textStyle(
+                        size: 16.5,
+                        weight: FontWeight.w400,
+                        color: blue,
+                      ),
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: !_hasChanges
+                        ? null
+                        : () async {
+                            HapticFeedback.mediumImpact();
+                            await vm.setOwnerAvatar(
+                              type: _type,
+                              value: _value,
+                              colorValue: _colorValue,
+                            );
+                            if (mounted) widget.onClose();
+                          },
+                    child: Text(
+                      'Xong',
+                      style: p.textStyle(
+                        size: 16.5,
+                        weight: FontWeight.w600,
+                        color: _hasChanges
+                            ? blue
+                            : p.muted.withValues(alpha: 0.55),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            Flexible(
+              child: SingleChildScrollView(
+                physics: const BouncingScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Big Centered Preview Avatar + Gray X Reset Badge
+                    Center(
+                      child: Column(
+                        children: [
+                          Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              KovaAvatarCircle(
+                                ownerName: ownerName,
+                                avatarType: _type,
+                                avatarValue: _value,
+                                avatarColorValue: _colorValue,
+                                size: 102,
+                                isDark: p.isDark,
+                              ),
+                              if (_type != 'logo')
+                                Positioned(
+                                  top: -2,
+                                  right: -2,
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      setState(() {
+                                        _type = 'logo';
+                                        _value = '';
+                                      });
+                                    },
+                                    child: Container(
+                                      width: 28,
+                                      height: 28,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: const Color(0xE08E8E93),
+                                        border: Border.all(
+                                          color: sheetBg,
+                                          width: 2,
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        CupertinoIcons.xmark,
+                                        size: 12,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          Text(
+                            ownerName,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: p.textStyle(
+                              size: 26,
+                              weight: FontWeight.w700,
+                              letterSpacing: -0.5,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    // Row 1: 4 Soft-Blue Apple Action Circles (Camera | Photos | Emoji | Monogram)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        actionCircle(
+                          CupertinoIcons.camera,
+                          () => _pickPhoto(useCamera: true),
+                        ),
+                        actionCircle(
+                          CupertinoIcons.photo_on_rectangle,
+                          () => _pickPhoto(useCamera: false),
+                        ),
+                        actionCircle(
+                          CupertinoIcons.smiley,
+                          () {
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _type = 'emoji';
+                              _value = '🐻';
+                              _colorValue = 0xFFFDE68A;
+                            });
+                          },
+                        ),
+                        actionCircle(CupertinoIcons.pencil, _cycleMonogram),
+                      ],
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // Row 2: 4 Quick Pastel Monogram & Uploaded Photo / Logo Circles
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        selectableCircle(
+                          t: 'monogram',
+                          v: initials,
+                          c: _pastelColors[0],
+                        ),
+                        _cachedPhotoB64.isNotEmpty
+                            ? selectableCircle(
+                                t: 'photo',
+                                v: _cachedPhotoB64,
+                                c: _pastelColors[0],
+                              )
+                            : selectableCircle(
+                                t: 'logo',
+                                v: '',
+                                c: _pastelColors[0],
+                              ),
+                        selectableCircle(
+                          t: 'monogram',
+                          v: initials,
+                          c: _pastelColors[1],
+                        ),
+                        selectableCircle(
+                          t: 'monogram',
+                          v: initials,
+                          c: _pastelColors[2],
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 24),
+
+                    // Section: Biểu tượng (Memoji-style 4-col grid)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Biểu tượng',
+                          style: p.textStyle(size: 18, weight: FontWeight.w700),
+                        ),
+                        GestureDetector(
+                          onTap: () => _pickPhoto(useCamera: false),
+                          child: Text(
+                            'Chọn ảnh',
+                            style: p.textStyle(size: 15, color: blue),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    GridView.count(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisCount: 4,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      children: [
+                        Center(
+                          child: actionCircle(
+                            CupertinoIcons.plus,
+                            () => _pickPhoto(useCamera: false),
+                          ),
+                        ),
+                        for (final item in _characterAvatars)
+                          Center(
+                            child: selectableCircle(
+                              t: 'emoji',
+                              v: item.$1,
+                              c: item.$2,
+                            ),
+                          ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 22),
+
+                    // Section: Khác (More colorful emoji & monogram options)
+                    Text(
+                      'Khác',
+                      style: p.textStyle(size: 18, weight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 12),
+                    GridView.count(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisCount: 4,
+                      mainAxisSpacing: 12,
+                      crossAxisSpacing: 12,
+                      children: [
+                        Center(
+                          child: actionCircle(
+                            CupertinoIcons.plus,
+                            _cycleMonogram,
+                          ),
+                        ),
+                        for (final item in _moreAvatars)
+                          Center(
+                            child: selectableCircle(
+                              t: 'emoji',
+                              v: item.$1,
+                              c: item.$2,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       ),

@@ -9,6 +9,7 @@ import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
 import '../../../core/widgets/brand_badge.dart';
+import '../../../core/widgets/kova_avatar_circle.dart';
 import '../../../core/widgets/kova_micro_widgets.dart';
 
 class HomeTabView extends StatefulWidget {
@@ -82,9 +83,6 @@ class _HomeTabViewState extends State<HomeTabView> {
     final sms = vm.detectedClipboardSms;
     final screenSize = MediaQuery.sizeOf(context);
     final isCompact = screenSize.height < 700 || screenSize.width < 380;
-    final ownerInitial = vm.settings.ownerName.trim().isNotEmpty
-        ? vm.settings.ownerName.trim()[0].toUpperCase()
-        : 'K';
 
     final grouped = <String, List<FinanceTransaction>>{};
     for (final tx in filtered) {
@@ -157,23 +155,10 @@ class _HomeTabViewState extends State<HomeTabView> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              width: 20,
-                              height: 20,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: p.accent,
-                              ),
-                              child: Center(
-                                child: Text(
-                                  ownerInitial,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
+                            KovaAvatarCircle.fromSettings(
+                              settings: vm.settings,
+                              size: 22,
+                              isDark: p.isDark,
                             ),
                             const SizedBox(width: 6),
                             Text(
