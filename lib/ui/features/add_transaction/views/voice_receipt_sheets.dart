@@ -580,10 +580,22 @@ class _CreateCategorySheetState extends State<CreateCategorySheet> {
 
   static const _icons = [
     'star',
+    'bus_ticket',
+    'bus_pass',
+    'metro_daily',
+    'parking',
+    'fuel',
+    'car_wash',
     'food',
+    'coffee_daily',
+    'boba',
+    'beer',
     'bag',
+    'barber',
+    'gym',
     'health',
     'homeRent',
+    'water',
     'education',
     'family',
     'invest',
@@ -594,7 +606,6 @@ class _CreateCategorySheetState extends State<CreateCategorySheet> {
     'music',
     'game',
     'wrench',
-    'fuel',
   ];
 
   static const _colors = [

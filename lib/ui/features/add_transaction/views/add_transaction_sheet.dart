@@ -9,7 +9,9 @@ import '../../../../domain/use_cases/vietnamese_quick_parser.dart';
 import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
+import '../../../core/widgets/brand_badge.dart';
 import '../../../core/widgets/kova_apple_motion.dart';
+import '../../../core/widgets/kova_bank_card_artwork.dart';
 import 'voice_receipt_sheets.dart';
 
 enum _AddPickerTray { none, category, wallet, date }
@@ -903,18 +905,47 @@ class _AddTransactionSheetState extends State<AddTransactionSheet>
                                       const SizedBox(height: 4),
                                       Row(
                                         children: [
-                                          Container(
-                                            width: 9,
-                                            height: 9,
-                                            decoration: BoxDecoration(
-                                              shape: BoxShape.circle,
-                                              color: Color(
-                                                curWallet?.colorValue ??
-                                                    0xFFD97706,
-                                              ),
-                                            ),
+                                          Builder(
+                                            builder: (context) {
+                                              final wSpec = curWallet != null
+                                                  ? KovaBankSpec.resolve(
+                                                      curWallet.name,
+                                                      badge: curWallet.badge,
+                                                    )
+                                                  : null;
+                                              if (wSpec != null &&
+                                                  wSpec.hasAssetLogo) {
+                                                return Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                        right: 7,
+                                                      ),
+                                                  child: BankLogoImage(
+                                                    spec: wSpec,
+                                                    height: 15,
+                                                    maxWidth: 38,
+                                                    platinumSilver: p.isDark,
+                                                  ),
+                                                );
+                                              }
+                                              return Padding(
+                                                padding: const EdgeInsets.only(
+                                                  right: 7,
+                                                ),
+                                                child: Container(
+                                                  width: 9,
+                                                  height: 9,
+                                                  decoration: BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    color: Color(
+                                                      curWallet?.colorValue ??
+                                                          0xFFD97706,
+                                                    ),
+                                                  ),
+                                                ),
+                                              );
+                                            },
                                           ),
-                                          const SizedBox(width: 7),
                                           Expanded(
                                             child: Text(
                                               curWallet?.name ?? 'Tiền mặt (mới)',
@@ -1084,10 +1115,15 @@ class _AddTransactionSheetState extends State<AddTransactionSheet>
                                     ]
                                   : vm.wallets.map((w) {
                                       final on = _walletId == w.id;
+                                      final wSpec = KovaBankSpec.resolve(
+                                        w.name,
+                                        badge: w.badge,
+                                      );
                                       return _trayChip(
                                         p: p,
                                         label: w.name,
                                         dotColor: Color(w.colorValue),
+                                        bankSpec: wSpec,
                                         selected: on,
                                         onTap: () => setState(() {
                                           _walletId = w.id;
@@ -1112,15 +1148,32 @@ class _AddTransactionSheetState extends State<AddTransactionSheet>
                         ),
                         child: Row(
                           children: [
-                            Icon(
-                              CupertinoIcons.pencil,
-                              size: 16,
-                              color: p.muted.withValues(alpha: 0.7),
+                            Builder(
+                              builder: (context) {
+                                final noteVal = _noteCtrl.text.trim();
+                                if (noteVal.isEmpty) {
+                                  return Icon(
+                                    CupertinoIcons.pencil,
+                                    size: 16,
+                                    color: p.muted.withValues(alpha: 0.7),
+                                  );
+                                }
+                                final detected = vm.parser.detectBrand(
+                                  noteVal,
+                                  activeCat.builtIn ?? CategoryId.other,
+                                );
+                                return BrandSquircleBadge(
+                                  logoKey: detected.logoKey,
+                                  colorValue: detected.colorValue,
+                                  size: 24,
+                                );
+                              },
                             ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: TextField(
                                 controller: _noteCtrl,
+                                onChanged: (_) => setState(() {}),
                                 style: p.textStyle(size: 13),
                                 decoration: InputDecoration(
                                   isDense: true,
@@ -1129,7 +1182,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet>
                                     vertical: 10,
                                   ),
                                   hintText:
-                                      'Thêm ghi chú (vd: Highlands, Grab)...',
+                                      'Ghi chú (vd: Vé xe bus, VinBus, Highlands)...',
                                   hintStyle: p.textStyle(
                                     size: 13,
                                     color: p.muted,
@@ -1464,6 +1517,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet>
     required Color dotColor,
     required bool selected,
     required VoidCallback onTap,
+    KovaBankSpec? bankSpec,
   }) {
     return GestureDetector(
       onTap: onTap,
@@ -1477,14 +1531,22 @@ class _AddTransactionSheetState extends State<AddTransactionSheet>
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: dotColor,
+            if (bankSpec != null && bankSpec.hasAssetLogo)
+              BankLogoImage(
+                spec: bankSpec,
+                height: 14,
+                maxWidth: 38,
+                platinumSilver: p.isDark,
+              )
+            else
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: dotColor,
+                ),
               ),
-            ),
             const SizedBox(width: 6),
             Text(
               label,

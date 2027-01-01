@@ -11,6 +11,7 @@ import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
 import '../../../core/widgets/brand_badge.dart';
 import '../../../core/widgets/kova_apple_motion.dart';
+import '../../../core/widgets/kova_bank_card_artwork.dart';
 import '../../../core/widgets/kova_micro_widgets.dart';
 
 class WalletsTabView extends StatefulWidget {
@@ -510,83 +511,74 @@ class _WalletsTabViewState extends State<WalletsTabView> {
             spacing: 7,
             runSpacing: 7,
             children: [
-              for (final preset in const [
-                (
-                  'Vietcombank',
-                  'Tài khoản chính',
-                  CardNetwork.visa,
-                  0xFF065F46,
-                  [0xFF065F46, 0xFF047857],
-                ),
-                (
-                  'MB Bank',
-                  'Tài khoản ngân hàng',
-                  CardNetwork.visa,
-                  0xFF1E3A8A,
-                  [0xFF1D4ED8, 0xFF1E3A8A],
-                ),
-                (
-                  'Techcombank',
-                  'Tài khoản ngân hàng',
-                  CardNetwork.mastercard,
-                  0xFFB91C1C,
-                  [0xFFDC2626, 0xFF7F1D1D],
-                ),
-                (
-                  'MoMo',
-                  'Ví điện tử',
-                  CardNetwork.ewallet,
-                  0xFFBE185D,
-                  [0xFFD82D8B, 0xFF831843],
-                ),
-                (
-                  'Tiền mặt',
-                  'Ví cá nhân',
-                  CardNetwork.ewallet,
-                  0xFFD97706,
-                  [0xFFD97706, 0xFF92400E],
-                ),
+              for (final bankId in const [
+                'mb',
+                'vcb',
+                'tcb',
+                'acb',
+                'tpbank',
+                'momo',
+                'zalopay',
+                'cash',
               ])
-                GestureDetector(
-                  onTap: () {
-                    HapticFeedback.mediumImpact();
-                    widget.viewModel.addWallet(
-                      name: preset.$1,
-                      label: preset.$2,
-                      initialBalance: 0,
-                      network: preset.$3,
-                      colorValue: preset.$4,
-                      gradientColors: preset.$5,
+                Builder(
+                  builder: (context) {
+                    final spec = KovaBankSpec.byId(bankId)!;
+                    return GestureDetector(
+                      onTap: () {
+                        HapticFeedback.mediumImpact();
+                        widget.viewModel.addWallet(
+                          name: spec.name,
+                          label: spec.defaultLabel,
+                          initialBalance: 0,
+                          network: spec.defaultNetwork,
+                          colorValue: spec.brandColor,
+                          gradientColors: spec.cardGradient,
+                        );
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.cardSub,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (spec.hasAssetLogo) ...[
+                              BankLogoImage(
+                                spec: spec,
+                                height: 14,
+                                maxWidth: 44,
+                                platinumSilver: p.isDark,
+                              ),
+                              const SizedBox(width: 6),
+                            ] else ...[
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Color(spec.brandColor),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Text(
+                              '+ ${spec.shortName == spec.name ? spec.name : spec.name}',
+                              style: p.textStyle(
+                                size: 12,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     );
                   },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.cardSub,
-                      borderRadius: BorderRadius.circular(13),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Color(preset.$4),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          '+ ${preset.$1}',
-                          style: p.textStyle(size: 12, weight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
             ],
           ),
@@ -1024,6 +1016,10 @@ class _WalletsTabViewState extends State<WalletsTabView> {
     required bool showShimmer,
     required bool isPrivate,
   }) {
+    final bankSpec = KovaBankSpec.resolve(wallet.name, badge: wallet.badge);
+    final cardGradient = (bankSpec?.cardGradient ?? wallet.gradientColors)
+        .map(Color.new)
+        .toList();
     final topY = layer * (_fanExpanded ? 84.0 : 52.0);
     final scale = totalLayers <= 1
         ? 1.0
@@ -1093,12 +1089,12 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                         gradient: LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: wallet.gradientColors.map(Color.new).toList(),
+                          colors: cardGradient,
                         ),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black.withValues(
-                              alpha: isFront ? 0.38 : 0.20,
+                              alpha: isFront ? 0.42 : 0.22,
                             ),
                             blurRadius: isFront ? 26 : 12,
                             spreadRadius: -8,
@@ -1110,22 +1106,9 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                         borderRadius: BorderRadius.circular(26),
                         child: Stack(
                           children: [
-                            Positioned(
-                              right: -36,
-                              bottom: -48,
-                              child: Container(
-                                width: 170,
-                                height: 170,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: Colors.white.withValues(
-                                      alpha: 0.055,
-                                    ),
-                                    width: 22,
-                                  ),
-                                ),
-                              ),
+                            // Sculpted 3D matte metallic relief matched to each bank's signature logo
+                            Positioned.fill(
+                              child: BankPlatinumReliefBackdrop(spec: bankSpec),
                             ),
                             if (isFront && ptr != null)
                               Positioned.fill(
@@ -1138,7 +1121,7 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                                       ),
                                       radius: 0.65,
                                       colors: const [
-                                        Color(0x45FFFFFF),
+                                        Color(0x3DFFFFFF),
                                         Color(0x00FFFFFF),
                                       ],
                                     ),
@@ -1156,144 +1139,183 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                     );
                   },
                   child: Padding(
-                        padding: const EdgeInsets.fromLTRB(22, 16, 22, 20),
-                        child: Column(
+                    padding: const EdgeInsets.fromLTRB(22, 17, 22, 18),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.center,
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Flexible(
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          wallet.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontSize: 14.5,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                      if (isFront) ...[
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          '· ${wallet.label}',
-                                          style: TextStyle(
-                                            color: Colors.white.withValues(
-                                              alpha: 0.62,
+                            Flexible(
+                              child: bankSpec != null && bankSpec.hasAssetLogo
+                                  ? BankLogoImage(
+                                      spec: bankSpec,
+                                      height: 24,
+                                      maxWidth: 112,
+                                      platinumSilver: true,
+                                    )
+                                  : Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            wallet.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Color(0xFFEFF3F9),
+                                              fontSize: 15,
+                                              fontWeight: FontWeight.w700,
                                             ),
-                                            fontSize: 12,
                                           ),
                                         ),
                                       ],
-                                    ],
-                                  ),
-                                ),
-                                if (isFront)
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      const ContactlessWaveIcon(size: 14),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        wallet.cardNumber,
-                                        style: TextStyle(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.78,
-                                          ),
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
-                                  )
-                                else
+                                    ),
+                            ),
+                            const SizedBox(width: 10),
+                            if (isFront)
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const ContactlessWaveIcon(size: 13),
+                                  const SizedBox(width: 6),
                                   Text(
-                                    isPrivate
-                                        ? '••••••'
-                                        : '${wallet.balance < 0 ? '−' : ''}${VnFormat.shortVnd(wallet.balance)}',
+                                    wallet.isCreditCard
+                                        ? 'Credit'
+                                        : (wallet.network == CardNetwork.ewallet
+                                              ? 'E-Wallet'
+                                              : 'Debit'),
                                     style: TextStyle(
                                       color: Colors.white.withValues(
-                                        alpha: 0.92,
+                                        alpha: 0.86,
                                       ),
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w400,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            else
+                              Text(
+                                isPrivate
+                                    ? '••••••'
+                                    : '${wallet.balance < 0 ? '−' : ''}${VnFormat.shortVnd(wallet.balance)}',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.92),
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              wallet.cardNumber,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.84),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 1.0,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            if (isFront)
+                              Text(
+                                wallet.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.62),
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    wallet.isCreditCard
+                                        ? 'Dư nợ hiện tại'
+                                        : (wallet.balance < 0
+                                              ? 'Số dư âm'
+                                              : 'Số dư khả dụng'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.64,
+                                      ),
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: PrivacyBlurMorph(
+                                      isPrivate: isPrivate,
+                                      child: Text(
+                                        wallet.isCreditCard
+                                            ? '${wallet.creditDebt > 0 ? '−' : ''}${VnFormat.vnd(wallet.creditDebt)} ₫'
+                                            : '${wallet.balance < 0 ? '−' : ''}${VnFormat.vnd(wallet.balance)} ₫',
+                                        style: const TextStyle(
+                                          color: Color(0xFFF4F7FC),
+                                          fontSize: 24,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: -0.5,
+                                          fontFeatures: [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CardNetworkMark(network: wallet.network),
+                                if (wallet.network != CardNetwork.ewallet)
+                                  Text(
+                                    'Platinum',
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w400,
+                                      letterSpacing: 0.3,
                                     ),
                                   ),
                               ],
                             ),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: wallet.hasChip
-                                  ? const EmvChipBadge(width: 34, height: 24)
-                                  : const SizedBox(height: 24),
-                            ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        wallet.isCreditCard
-                                            ? 'Dư nợ hiện tại'
-                                            : (wallet.balance < 0
-                                                  ? 'Số dư âm'
-                                                  : 'Số dư khả dụng'),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.68,
-                                          ),
-                                          fontSize: 11.5,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        alignment: Alignment.centerLeft,
-                                        child: PrivacyBlurMorph(
-                                          isPrivate: isPrivate,
-                                          child: Text(
-                                            wallet.isCreditCard
-                                                ? '${wallet.creditDebt > 0 ? '−' : ''}${VnFormat.vnd(wallet.creditDebt)} ₫'
-                                                : '${wallet.balance < 0 ? '−' : ''}${VnFormat.vnd(wallet.balance)} ₫',
-                                            style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 25,
-                                              fontWeight: FontWeight.w700,
-                                              letterSpacing: -0.5,
-                                              fontFeatures: [
-                                                FontFeature.tabularFigures(),
-                                              ],
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                CardNetworkMark(network: wallet.network),
-                              ],
-                            ),
                           ],
                         ),
-                      ),
+                      ],
                     ),
                   ),
-                );
-              },
-            ),
-          ),
-        );
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
   }
 }

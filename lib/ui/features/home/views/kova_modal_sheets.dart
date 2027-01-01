@@ -11,6 +11,7 @@ import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
 import '../../../core/widgets/brand_badge.dart';
 import '../../../core/widgets/kova_apple_motion.dart';
+import '../../../core/widgets/kova_bank_card_artwork.dart';
 import '../../../core/widgets/kova_micro_widgets.dart';
 import '../../add_transaction/views/voice_receipt_sheets.dart';
 
@@ -1713,22 +1714,14 @@ class AddWalletSheet extends StatefulWidget {
 }
 
 class _AddWalletSheetState extends State<AddWalletSheet> {
-  final _nameCtrl = TextEditingController();
-  final _labelCtrl = TextEditingController(text: 'Tài khoản chính');
+  final _nameCtrl = TextEditingController(text: 'MB Bank');
+  final _labelCtrl = TextEditingController(text: 'Debit Platinum');
   final _balCtrl = TextEditingController();
   final _limitCtrl = TextEditingController();
   final _stmtCtrl = TextEditingController();
   final _dueCtrl = TextEditingController();
-  int _styleIdx = 0;
-
-  static const _styles = [
-    ('Vietcombank', 0xFF0A6E4B, [0xFF0A6E4B, 0xFF053E2B], CardNetwork.visa),
-    ('Techcombank', 0xFFE11D48, [0xFFBE123C, 0xFF7F1D1D], CardNetwork.visa),
-    ('MB Bank', 0xFF1D4ED8, [0xFF2563EB, 0xFF1E3A8A], CardNetwork.visa),
-    ('MoMo', 0xFFAE2070, [0xFFB91C6C, 0xFF680E3E], CardNetwork.ewallet),
-    ('Thẻ tín dụng', 0xFF1E293B, [0xFF252832, 0xFF111318], CardNetwork.mastercard),
-    ('Tiền mặt', 0xFFD97706, [0xFFD97706, 0xFF92400E], CardNetwork.ewallet),
-  ];
+  int _bankIdx = 0;
+  bool _isCreditCard = false;
 
   @override
   void dispose() {
@@ -1744,7 +1737,9 @@ class _AddWalletSheetState extends State<AddWalletSheet> {
   @override
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
-    final isCredit = _styles[_styleIdx].$4 == CardNetwork.mastercard;
+    final selectedBank = KovaBankSpec.catalog[_bankIdx];
+    final isCredit = _isCreditCard;
+
     return _BaseBottomSheet(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1761,57 +1756,216 @@ class _AddWalletSheetState extends State<AddWalletSheet> {
             ],
           ),
           const SizedBox(height: 12),
+
+          // Live Mini Sculpted 3D Platinum Card Preview
+          Container(
+            height: 126,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(22),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: selectedBank.cardGradient.map(Color.new).toList(),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.34),
+                  blurRadius: 20,
+                  spreadRadius: -6,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: BankPlatinumReliefBackdrop(
+                      spec: selectedBank,
+                      compact: true,
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            BankLogoImage(
+                              spec: selectedBank,
+                              height: 22,
+                              maxWidth: 105,
+                              platinumSilver: true,
+                            ),
+                            Text(
+                              isCredit
+                                  ? 'Credit'
+                                  : (selectedBank.defaultNetwork ==
+                                            CardNetwork.ewallet
+                                        ? 'E-Wallet'
+                                        : 'Debit'),
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.86),
+                                fontSize: 13.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              '•••• 3422',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.85),
+                                fontSize: 12.5,
+                                letterSpacing: 1.0,
+                              ),
+                            ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                CardNetworkMark(
+                                  network: isCredit
+                                      ? CardNetwork.mastercard
+                                      : selectedBank.defaultNetwork,
+                                ),
+                                if (selectedBank.defaultNetwork !=
+                                        CardNetwork.ewallet ||
+                                    isCredit)
+                                  Text(
+                                    'Platinum',
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                      fontSize: 9.5,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
           Text(
-            'Chọn nhanh mẫu ngân hàng / ví',
+            'Chọn ngân hàng / ví gốc (22 ngân hàng & ví)',
             style: p.textStyle(size: 12, color: p.muted),
           ),
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 7,
-            runSpacing: 7,
-            children: List.generate(_styles.length, (i) {
-              final st = _styles[i];
-              final on = _styleIdx == i;
-              return GestureDetector(
-                onTap: () {
-                  setState(() {
-                    _styleIdx = i;
-                    _nameCtrl.text = st.$1;
-                    _labelCtrl.text = st.$4 == CardNetwork.ewallet
-                        ? (st.$1 == 'Tiền mặt' ? 'Ví cá nhân' : 'Ví điện tử')
-                        : (st.$4 == CardNetwork.mastercard
-                              ? 'Thẻ tín dụng'
-                              : 'Tài khoản ngân hàng');
-                  });
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    gradient: on
-                        ? LinearGradient(colors: st.$3.map(Color.new).toList())
-                        : null,
-                    color: on ? null : p.cardSub,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    st.$1,
-                    style: p.textStyle(
-                      size: 12,
-                      weight: FontWeight.w600,
-                      color: on ? Colors.white : p.text,
+          SizedBox(
+            height: 44,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: KovaBankSpec.catalog.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 7),
+              itemBuilder: (context, i) {
+                final bank = KovaBankSpec.catalog[i];
+                final on = _bankIdx == i;
+                return GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      _bankIdx = i;
+                      _nameCtrl.text = bank.name;
+                      _labelCtrl.text = _isCreditCard
+                          ? 'Thẻ tín dụng'
+                          : bank.defaultLabel;
+                      if (bank.defaultNetwork == CardNetwork.ewallet) {
+                        _isCreditCard = false;
+                      }
+                    });
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: on
+                          ? LinearGradient(
+                              colors: bank.cardGradient.map(Color.new).toList(),
+                            )
+                          : null,
+                      color: on ? null : p.cardSub,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (bank.hasAssetLogo) ...[
+                          BankLogoImage(
+                            spec: bank,
+                            height: 15,
+                            maxWidth: 46,
+                            platinumSilver: on || p.isDark,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Text(
+                          bank.shortName == 'TM' ? bank.name : bank.name,
+                          style: p.textStyle(
+                            size: 12,
+                            weight: FontWeight.w600,
+                            color: on ? Colors.white : p.text,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-              );
-            }),
+                );
+              },
+            ),
           ),
+
+          if (selectedBank.defaultNetwork != CardNetwork.ewallet) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              decoration: BoxDecoration(
+                color: p.cardSub,
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Đây là thẻ tín dụng (có hạn mức & sao kê)',
+                    style: p.textStyle(size: 12.5, weight: FontWeight.w600),
+                  ),
+                  CupertinoSwitch(
+                    value: _isCreditCard,
+                    activeTrackColor: p.accent,
+                    onChanged: (v) => setState(() {
+                      _isCreditCard = v;
+                      _labelCtrl.text = v
+                          ? 'Thẻ tín dụng'
+                          : selectedBank.defaultLabel;
+                    }),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
           const SizedBox(height: 12),
-          _inputBox(p, _nameCtrl, 'Tên ngân hàng / ví (vd: Vietcombank)'),
+          _inputBox(p, _nameCtrl, 'Tên ngân hàng / ví (vd: MB Bank, Vietcombank)'),
           const SizedBox(height: 10),
-          _inputBox(p, _labelCtrl, 'Loại tài khoản (vd: Tài khoản chi tiêu)'),
+          _inputBox(p, _labelCtrl, 'Loại tài khoản (vd: Debit Platinum)'),
           const SizedBox(height: 10),
           _inputBox(
             p,
@@ -1871,18 +2025,18 @@ class _AddWalletSheetState extends State<AddWalletSheet> {
               final due = int.tryParse(
                 _dueCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''),
               );
-              final st = _styles[_styleIdx];
+              final matched =
+                  KovaBankSpec.resolve(name) ?? selectedBank;
               final isCreditWallet = isCredit && lim != null && lim > 0;
-              // For credit cards, store initial owed debt as negative balance
               final normalizedBal =
                   isCreditWallet && rawBal > 0 ? -rawBal : rawBal;
               widget.onCreate(
                 name,
                 _labelCtrl.text.trim(),
                 normalizedBal,
-                st.$4,
-                st.$2,
-                st.$3,
+                isCreditWallet ? CardNetwork.mastercard : matched.defaultNetwork,
+                matched.brandColor,
+                matched.cardGradient,
                 isCreditWallet ? lim : null,
                 stmt != null && stmt >= 1 && stmt <= 31 ? stmt : null,
                 due != null && due >= 1 && due <= 31 ? due : null,
@@ -2221,12 +2375,15 @@ class _AddRecurringBillSheetState extends State<AddRecurringBillSheet> {
   bool _autoPay = false;
 
   static const _quickServices = [
-    ('iCloud+ 200GB', 69000),
-    ('Spotify', 59000),
-    ('Netflix', 260000),
-    ('YouTube Premium', 79000),
-    ('Tiền thuê nhà', 4500000),
-    ('ChatGPT Plus', 500000),
+    ('Vé tháng xe buýt HN', 140000, 'thevebus', 0xFF059669),
+    ('ChatGPT Plus', 500000, 'chatgpt', 0xFF10A37F),
+    ('Spotify', 59000, 'spotify', 0xFF1DB954),
+    ('Netflix', 260000, 'netflix', 0xFF141414),
+    ('YouTube Premium', 79000, 'youtube', 0xFFFF0000),
+    ('iCloud+ 50GB', 19000, 'icloud', 0xFF0A84FF),
+    ('Internet FPT', 235000, 'fpt', 0xFFEA580C),
+    ('Tiền điện EVN', 680000, 'evn', 0xFF1D4ED8),
+    ('Tiền thuê nhà', 4500000, 'homeRent', 0xFF047857),
   ];
 
   @override
@@ -2274,17 +2431,25 @@ class _AddRecurringBillSheetState extends State<AddRecurringBillSheet> {
                   });
                 },
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 6,
-                  ),
+                  padding: const EdgeInsets.fromLTRB(7, 5, 11, 5),
                   decoration: BoxDecoration(
                     color: p.cardSub,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text(
-                    s.$1,
-                    style: p.textStyle(size: 12, weight: FontWeight.w600),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      BrandSquircleBadge(
+                        logoKey: s.$3,
+                        colorValue: s.$4,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        s.$1,
+                        style: p.textStyle(size: 12, weight: FontWeight.w600),
+                      ),
+                    ],
                   ),
                 ),
               );
@@ -3558,12 +3723,14 @@ class _CreateQuickTemplateSheetState extends State<CreateQuickTemplateSheet> {
   String? _walletId;
 
   static const _presets = [
-    ('Cà phê sáng', 35000, CategoryId.food),
-    ('Cơm trưa', 45000, CategoryId.food),
-    ('Đổ xăng', 70000, CategoryId.transport),
-    ('Gửi xe', 5000, CategoryId.transport),
-    ('Trà sữa', 45000, CategoryId.food),
-    ('Ăn sáng', 30000, CategoryId.food),
+    ('Vé xe buýt', 7000, CategoryId.transport, 'bus_ticket', 0xFF10B981),
+    ('VinBus', 8000, CategoryId.transport, 'vinbus', 0xFF059669),
+    ('Hà Nội Metro', 12000, CategoryId.transport, 'hanoimetro', 0xFF2563EB),
+    ('Gửi xe', 5000, CategoryId.transport, 'parking', 0xFF007AFF),
+    ('Highlands', 55000, CategoryId.food, 'highlands', 0xFFB22830),
+    ('Đổ xăng Petrolimex', 80000, CategoryId.transport, 'petrolimex', 0xFFEA580C),
+    ('Cà phê sáng', 35000, CategoryId.food, 'coffee_daily', 0xFF92400E),
+    ('Cơm trưa', 45000, CategoryId.food, 'food', 0xFFF59E0B),
   ];
 
   @override
@@ -3626,17 +3793,25 @@ class _CreateQuickTemplateSheetState extends State<CreateQuickTemplateSheet> {
                   });
                 },
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 6,
-                  ),
+                  padding: const EdgeInsets.fromLTRB(7, 5, 11, 5),
                   decoration: BoxDecoration(
                     color: p.cardSub,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Text(
-                    '${pr.$1} · ${VnFormat.shortVnd(pr.$2)}',
-                    style: p.textStyle(size: 12, weight: FontWeight.w600),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      BrandSquircleBadge(
+                        logoKey: pr.$4,
+                        colorValue: pr.$5,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${pr.$1} · ${VnFormat.shortVnd(pr.$2)}',
+                        style: p.textStyle(size: 12, weight: FontWeight.w600),
+                      ),
+                    ],
                   ),
                 ),
               );

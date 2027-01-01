@@ -5,7 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../domain/models/finance_models.dart';
 
-/// Authentic offline vector brand badges for popular Vietnamese & global services.
+/// Authentic offline service & bank badges using official bundled logos
+/// (`assets/services/` and `assets/banks/`) plus glossy Apple-style daily icons.
 class BrandSquircleBadge extends StatelessWidget {
   const BrandSquircleBadge({
     super.key,
@@ -20,18 +21,175 @@ class BrandSquircleBadge extends StatelessWidget {
   final List<int>? gradientColors;
   final double size;
 
+  /// 59 real official App Store icons bundled offline in `assets/services/`.
+  static const Set<String> officialServiceAssets = {
+    '30shine',
+    'apple',
+    'bachhoaxanh',
+    'be',
+    'busmap',
+    'canva',
+    'capcut',
+    'cellphones',
+    'cgv',
+    'chatgpt',
+    'circlek',
+    'claude',
+    'coffeehouse',
+    'discord',
+    'dsvn',
+    'epass',
+    'evn',
+    'fpt',
+    'futa',
+    'galaxycinema',
+    'gemini',
+    'grab',
+    'gs25',
+    'hanoimetro',
+    'hasaki',
+    'highlands',
+    'jollibee',
+    'katinat',
+    'kfc',
+    'lazada',
+    'longchau',
+    'lottecinema',
+    'lotteria',
+    'mcdonalds',
+    'mixue',
+    'mymobifone',
+    'myvnpt',
+    'netflix',
+    'notion',
+    'petrolimex',
+    'shopee',
+    'shopeefood',
+    'spotify',
+    'starbucks',
+    'steam',
+    'thevebus',
+    'tiki',
+    'tiktok',
+    'timbuyt',
+    'traveloka',
+    'uniqlo',
+    'vetc',
+    'vexere',
+    'vietjet',
+    'vietnamairlines',
+    'vinbus',
+    'xanhsm',
+    'youtube',
+    'zalo',
+  };
+
+  /// 22 real official transparent Vietnamese bank & e-wallet PNGs in `assets/banks/`.
+  static const Set<String> officialBankAssets = {
+    'acb',
+    'agribank',
+    'bidv',
+    'cake',
+    'hdbank',
+    'lpbank',
+    'mb',
+    'momo',
+    'msb',
+    'ocb',
+    'sacombank',
+    'shb',
+    'shinhan',
+    'tcb',
+    'timo',
+    'tpbank',
+    'vcb',
+    'vib',
+    'vpbank',
+    'vtb',
+    'vtlmoney',
+    'zalopay',
+  };
+
   @override
   Widget build(BuildContext context) {
-    final base = _brandBgColor(logoKey, colorValue);
+    final radius = size * 0.28;
+    final key = logoKey.toLowerCase();
+
+    // 1. Official real App Store service logo (clipped to continuous iOS squircle)
+    if (officialServiceAssets.contains(key)) {
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.16),
+              blurRadius: size >= 36 ? 10 : 5,
+              spreadRadius: -3,
+              offset: Offset(0, size >= 36 ? 4 : 2),
+            ),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          child: Image.asset(
+            'assets/services/$key.jpg',
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, _, _) => _buildFallbackSquircle(key, radius),
+          ),
+        ),
+      );
+    }
+
+    // 2. Official real transparent bank / e-wallet PNG logo on clean porcelain squircle
+    if (officialBankAssets.contains(key)) {
+      return Container(
+        width: size,
+        height: size,
+        padding: EdgeInsets.all(size * 0.14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(radius),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.14),
+              blurRadius: size >= 36 ? 10 : 5,
+              spreadRadius: -3,
+              offset: Offset(0, size >= 36 ? 4 : 2),
+            ),
+          ],
+        ),
+        child: Center(
+          child: Image.asset(
+            'assets/banks/$key.png',
+            fit: BoxFit.contain,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, _, _) => _buildFallbackSquircle(key, radius),
+          ),
+        ),
+      );
+    }
+
+    // 3. Glossy Apple-style squircle for daily transit, bills & lifestyle categories
+    return _buildFallbackSquircle(key, radius);
+  }
+
+  Widget _buildFallbackSquircle(String key, double radius) {
+    final base = _brandBgColor(key, colorValue);
     final colors = gradientColors != null && gradientColors!.length >= 2
         ? gradientColors!.map(Color.new).toList()
-        : _brandGradient(logoKey, base);
+        : _brandGradient(key, base);
 
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(size * 0.32),
+        borderRadius: BorderRadius.circular(radius),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
@@ -40,399 +198,296 @@ class BrandSquircleBadge extends StatelessWidget {
         boxShadow: [
           BoxShadow(
             color: base.withValues(alpha: 0.24),
-            blurRadius: 10,
+            blurRadius: size >= 36 ? 10 : 5,
             spreadRadius: -3,
-            offset: const Offset(0, 5),
+            offset: Offset(0, size >= 36 ? 4 : 2),
           ),
         ],
       ),
-      child: Center(child: _buildGlyph(size)),
+      child: Center(child: _buildGlyph(key, size)),
     );
   }
 
   static Color _brandBgColor(String key, int fallback) => switch (key) {
-    'spotify' => const Color(0xFF1DB954),
-    'netflix' => const Color(0xFF141414),
-    'youtube' => const Color(0xFFFF0000),
+    'bus_ticket' => const Color(0xFF10B981),
+    'bus_pass' => const Color(0xFF0EA5E9),
+    'metro_daily' => const Color(0xFF2563EB),
+    'parking' => const Color(0xFF007AFF),
+    'car_wash' => const Color(0xFF06B6D4),
+    'boba' => const Color(0xFFEC4899),
+    'coffee_daily' => const Color(0xFF92400E),
+    'beer' => const Color(0xFFEAB308),
+    'barber' => const Color(0xFF6366F1),
+    'gym' => const Color(0xFFEF4444),
+    'water' => const Color(0xFF06B6D4),
     'icloud' => const Color(0xFF0A84FF),
-    'apple' => const Color(0xFF1C1C1E),
-    'shopee' => const Color(0xFFEE4D2D),
-    'lazada' => const Color(0xFF0F146D),
-    'uniqlo' => const Color(0xFFE60012),
-    'grab' => const Color(0xFF00B14F),
-    'xanhsm' => const Color(0xFF00B5AD),
-    'highlands' => const Color(0xFFB22830),
-    'starbucks' => const Color(0xFF00704A),
-    'cgv' => const Color(0xFFE71A0F),
-    'momo' => const Color(0xFFA50064),
-    'zalopay' => const Color(0xFF0068FF),
-    'vcb' => const Color(0xFF007B40),
-    'tcb' => const Color(0xFFE11D48),
-    'mb' => const Color(0xFF1D4ED8),
-    'acb' => const Color(0xFF0284C7),
-    'tpbank' => const Color(0xFF7C3AED),
-    'vpbank' => const Color(0xFF15803D),
     'ai' => const Color(0xFF10A37F),
+    'fuel' => const Color(0xFFF97316),
+    'homerent' => const Color(0xFF059669),
+    'salary' => const Color(0xFF047857),
     _ => Color(fallback),
   };
 
   static List<Color> _brandGradient(String key, Color base) => switch (key) {
+    'bus_ticket' => const [Color(0xFF10B981), Color(0xFF047857)],
+    'bus_pass' => const [Color(0xFF38BDF8), Color(0xFF0369A1)],
+    'metro_daily' => const [Color(0xFF3B82F6), Color(0xFF1E3A8A)],
+    'parking' => const [Color(0xFF0A84FF), Color(0xFF0051B3)],
+    'car_wash' => const [Color(0xFF22D3EE), Color(0xFF0E7490)],
+    'boba' => const [Color(0xFFF472B6), Color(0xFFBE185D)],
+    'coffee_daily' => const [Color(0xFFB45309), Color(0xFF451A03)],
+    'beer' => const [Color(0xFFFACC15), Color(0xFFB45309)],
+    'barber' => const [Color(0xFF818CF8), Color(0xFF4338CA)],
+    'gym' => const [Color(0xFFF87171), Color(0xFFB91C1C)],
+    'water' => const [Color(0xFF22D3EE), Color(0xFF0284C7)],
     'icloud' => const [Color(0xFF5AC8FA), Color(0xFF007AFF)],
-    'spotify' => const [Color(0xFF1ED760), Color(0xFF159B43)],
-    'shopee' => const [Color(0xFFFF6633), Color(0xFFEE4D2D)],
-    'momo' => const [Color(0xFFD82D8B), Color(0xFFA50064)],
-    'vcb' => const [Color(0xFF00914C), Color(0xFF006133)],
-    _ => [base, Color.lerp(base, Colors.black, 0.14) ?? base],
+    'fuel' => const [Color(0xFFFB923C), Color(0xFFC2410C)],
+    'homerent' => const [Color(0xFF10B981), Color(0xFF065F46)],
+    _ => [base, Color.lerp(base, Colors.black, 0.16) ?? base],
   };
 
-  Widget _buildGlyph(double s) {
-    final gSize = s * 0.6;
-    switch (logoKey) {
-      case 'spotify':
+  Widget _buildGlyph(String key, double s) {
+    final gSize = s * 0.58;
+    final iconSize = (s * 0.48).clamp(11.0, 26.0);
+    switch (key) {
+      case 'bus_ticket':
+        return Icon(
+          Icons.directions_bus_rounded,
+          color: Colors.white,
+          size: iconSize,
+        );
+      case 'bus_pass':
+        return Icon(
+          CupertinoIcons.ticket_fill,
+          color: Colors.white,
+          size: iconSize,
+        );
+      case 'metro_daily':
+        return Icon(
+          Icons.subway_rounded,
+          color: Colors.white,
+          size: iconSize,
+        );
+      case 'parking':
+        return Icon(
+          Icons.local_parking_rounded,
+          color: Colors.white,
+          size: iconSize * 1.06,
+        );
+      case 'car_wash':
+        return Icon(
+          Icons.local_car_wash_rounded,
+          color: Colors.white,
+          size: iconSize,
+        );
+      case 'boba':
         return CustomPaint(
           size: Size(gSize, gSize),
-          painter: _SpotifyLogoPainter(),
+          painter: _BobaCupPainter(),
         );
-      case 'netflix':
-        return CustomPaint(
-          size: Size(gSize * 0.72, gSize),
-          painter: _NetflixLogoPainter(),
+      case 'coffee_daily':
+        return Icon(
+          Icons.coffee_rounded,
+          color: Colors.white,
+          size: iconSize,
         );
-      case 'youtube':
-        return CustomPaint(
-          size: Size(gSize * 1.05, gSize * 0.75),
-          painter: _YouTubeLogoPainter(),
+      case 'beer':
+        return Icon(
+          Icons.sports_bar_rounded,
+          color: Colors.white,
+          size: iconSize,
+        );
+      case 'barber':
+        return Icon(
+          Icons.content_cut_rounded,
+          color: Colors.white,
+          size: iconSize,
+        );
+      case 'gym':
+        return Icon(
+          Icons.fitness_center_rounded,
+          color: Colors.white,
+          size: iconSize,
+        );
+      case 'water':
+        return Icon(
+          CupertinoIcons.drop_fill,
+          color: Colors.white,
+          size: iconSize,
         );
       case 'icloud':
         return CustomPaint(
           size: Size(gSize * 1.05, gSize * 0.8),
           painter: _ICloudLogoPainter(),
         );
-      case 'apple':
-        return CustomPaint(
-          size: Size(gSize * 0.85, gSize),
-          painter: _AppleLogoPainter(),
-        );
-      case 'shopee':
-        return CustomPaint(
-          size: Size(gSize, gSize),
-          painter: _ShopeeLogoPainter(),
-        );
-      case 'lazada':
-        return CustomPaint(
-          size: Size(gSize, gSize),
-          painter: _LazadaLogoPainter(),
-        );
-      case 'grab':
-        return CustomPaint(
-          size: Size(s * 0.78, s * 0.44),
-          painter: _GrabWordmarkPainter(),
-        );
-      case 'highlands':
-        return CustomPaint(
-          size: Size(gSize * 1.08, gSize * 0.84),
-          painter: _HighlandsLogoPainter(),
-        );
-      case 'starbucks':
-        return CustomPaint(
-          size: Size(gSize, gSize),
-          painter: _StarbucksLogoPainter(),
-        );
-      case 'uniqlo':
-        return CustomPaint(
-          size: Size(gSize * 0.96, gSize * 0.96),
-          painter: _UniqloLogoPainter(),
-        );
-      case 'cgv':
-        return CustomPaint(
-          size: Size(s * 0.76, s * 0.56),
-          painter: _CgvLogoPainter(),
-        );
-      case 'momo':
-        return CustomPaint(
-          size: Size(gSize, gSize),
-          painter: _MomoLogoPainter(),
-        );
-      case 'zalopay':
-        return CustomPaint(
-          size: Size(gSize, gSize),
-          painter: _ZaloPayLogoPainter(),
-        );
-      case 'vcb':
-        return CustomPaint(
-          size: Size(gSize, gSize),
-          painter: _VcbLogoPainter(),
-        );
-      case 'tcb':
-        return CustomPaint(
-          size: Size(gSize, gSize),
-          painter: _TcbLogoPainter(),
-        );
       case 'ai':
         return CustomPaint(
           size: Size(gSize, gSize),
           painter: _SparkleLogoPainter(),
         );
-      case 'xanhsm':
-        return const Text(
-          'GSM',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0.4,
-          ),
-        );
-      case 'homeRent':
-        return const Icon(
+      case 'homerent':
+        return Icon(
           CupertinoIcons.house_fill,
           color: Colors.white,
-          size: 20,
+          size: iconSize,
         );
       case 'food':
-        return const Icon(
+        return Icon(
           Icons.restaurant_rounded,
           color: Colors.white,
-          size: 20,
-        );
-      case 'evn':
-        return const Icon(
-          CupertinoIcons.bolt_fill,
-          color: Colors.white,
-          size: 21,
+          size: iconSize,
         );
       case 'cart':
-        return const Icon(
+        return Icon(
           CupertinoIcons.cart_fill,
           color: Colors.white,
-          size: 20,
+          size: iconSize,
         );
       case 'fuel':
-        return const Icon(
+        return Icon(
           Icons.local_gas_station_rounded,
           color: Colors.white,
-          size: 20,
+          size: iconSize,
         );
       case 'salary':
-        return const Icon(
+        return Icon(
           Icons.account_balance_rounded,
           color: Colors.white,
-          size: 20,
+          size: iconSize,
         );
       case 'health':
-        return const Icon(
+        return Icon(
           CupertinoIcons.heart_fill,
           color: Colors.white,
-          size: 19,
+          size: iconSize * 0.95,
         );
       case 'education':
-        return const Icon(
+        return Icon(
           CupertinoIcons.book_fill,
           color: Colors.white,
-          size: 19,
+          size: iconSize * 0.95,
         );
       case 'family':
-        return const Icon(
+        return Icon(
           CupertinoIcons.person_2_fill,
           color: Colors.white,
-          size: 20,
+          size: iconSize,
         );
       case 'invest':
-        return const Icon(
+        return Icon(
           CupertinoIcons.graph_square_fill,
           color: Colors.white,
-          size: 20,
+          size: iconSize,
         );
       case 'gift':
-        return const Icon(
+        return Icon(
           CupertinoIcons.gift_fill,
           color: Colors.white,
-          size: 19,
+          size: iconSize * 0.95,
         );
       case 'transfer':
-        return const Icon(
+        return Icon(
           CupertinoIcons.arrow_right_arrow_left,
           color: Colors.white,
-          size: 19,
+          size: iconSize * 0.95,
         );
       case 'other':
-        return const Icon(
+        return Icon(
           CupertinoIcons.square_grid_2x2_fill,
           color: Colors.white,
-          size: 19,
-        );
-      case 'mb':
-        return const Text(
-          'MB',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 13,
-            fontWeight: FontWeight.w900,
-          ),
-        );
-      case 'acb':
-        return const Text(
-          'ACB',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w900,
-          ),
-        );
-      case 'tpbank':
-        return const Text(
-          'TPB',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w900,
-          ),
-        );
-      case 'vpbank':
-        return const Text(
-          'VPB',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w900,
-          ),
+          size: iconSize * 0.95,
         );
       case 'star':
-        return const Icon(
+        return Icon(
           CupertinoIcons.star_fill,
           color: Colors.white,
-          size: 19,
+          size: iconSize * 0.95,
         );
       case 'airplane':
-        return const Icon(
+        return Icon(
           CupertinoIcons.airplane,
           color: Colors.white,
-          size: 20,
+          size: iconSize,
         );
       case 'paw':
-        return const Icon(
+        return Icon(
           CupertinoIcons.paw,
           color: Colors.white,
-          size: 19,
+          size: iconSize * 0.95,
         );
       case 'briefcase':
-        return const Icon(
+        return Icon(
           CupertinoIcons.briefcase_fill,
           color: Colors.white,
-          size: 19,
+          size: iconSize * 0.95,
         );
       case 'music':
-        return const Icon(
+        return Icon(
           CupertinoIcons.music_note_2,
           color: Colors.white,
-          size: 19,
+          size: iconSize * 0.95,
         );
       case 'game':
-        return const Icon(
+        return Icon(
           CupertinoIcons.game_controller_solid,
           color: Colors.white,
-          size: 19,
+          size: iconSize * 0.95,
         );
       case 'wrench':
-        return const Icon(
+        return Icon(
           CupertinoIcons.wrench_fill,
           color: Colors.white,
-          size: 19,
+          size: iconSize * 0.95,
         );
       default:
-        return const Icon(
+        return Icon(
           CupertinoIcons.bag_fill,
           color: Colors.white,
-          size: 20,
+          size: iconSize,
         );
     }
   }
 }
 
-class _SpotifyLogoPainter extends CustomPainter {
+class _BobaCupPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    final p = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    p.strokeWidth = w * 0.13;
-    canvas.drawPath(
-      Path()
-        ..moveTo(w * 0.1, h * 0.32)
-        ..quadraticBezierTo(w * 0.52, h * 0.16, w * 0.9, h * 0.37),
-      p,
+    final white = Paint()..color = Colors.white;
+    // Straw
+    canvas.drawLine(
+      Offset(w * 0.56, h * 0.04),
+      Offset(w * 0.48, h * 0.30),
+      Paint()
+        ..color = Colors.white
+        ..strokeWidth = w * 0.11
+        ..strokeCap = StrokeCap.round,
     );
-    p.strokeWidth = w * 0.11;
-    canvas.drawPath(
-      Path()
-        ..moveTo(w * 0.17, h * 0.54)
-        ..quadraticBezierTo(w * 0.52, h * 0.41, w * 0.84, h * 0.58),
-      p,
-    );
-    p.strokeWidth = w * 0.095;
-    canvas.drawPath(
-      Path()
-        ..moveTo(w * 0.24, h * 0.74)
-        ..quadraticBezierTo(w * 0.52, h * 0.65, w * 0.77, h * 0.78),
-      p,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _NetflixLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    // Left vertical bar (darker red)
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, w * 0.32, h),
-      Paint()..color = const Color(0xFFB1060F),
-    );
-    // Right vertical bar (darker red)
-    canvas.drawRect(
-      Rect.fromLTWH(w * 0.68, 0, w * 0.32, h),
-      Paint()..color = const Color(0xFFB1060F),
-    );
-    // Bright crimson diagonal ribbon
-    final ribbon = Path()
-      ..moveTo(0, 0)
-      ..lineTo(w * 0.32, 0)
-      ..lineTo(w, h)
-      ..lineTo(w * 0.68, h)
-      ..close();
-    canvas.drawPath(ribbon, Paint()..color = const Color(0xFFE50914));
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _YouTubeLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
+    // Lid
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromLTWH(0, 0, w, h),
-        Radius.circular(h * 0.32),
+        Rect.fromLTWH(w * 0.16, h * 0.26, w * 0.68, h * 0.11),
+        Radius.circular(h * 0.055),
       ),
-      Paint()..color = Colors.white,
+      white,
     );
-    final play = Path()
-      ..moveTo(w * 0.4, h * 0.27)
-      ..lineTo(w * 0.68, h * 0.5)
-      ..lineTo(w * 0.4, h * 0.73)
+    // Cup body
+    final cup = Path()
+      ..moveTo(w * 0.22, h * 0.40)
+      ..lineTo(w * 0.78, h * 0.40)
+      ..lineTo(w * 0.70, h * 0.92)
+      ..quadraticBezierTo(w * 0.68, h * 0.98, w * 0.60, h * 0.98)
+      ..lineTo(w * 0.40, h * 0.98)
+      ..quadraticBezierTo(w * 0.32, h * 0.98, w * 0.30, h * 0.92)
       ..close();
-    canvas.drawPath(play, Paint()..color = const Color(0xFFFF0000));
+    canvas.drawPath(cup, white);
+    // Pearls
+    final pearl = Paint()..color = const Color(0xFFBE185D);
+    canvas.drawCircle(Offset(w * 0.40, h * 0.80), w * 0.065, pearl);
+    canvas.drawCircle(Offset(w * 0.54, h * 0.84), w * 0.065, pearl);
+    canvas.drawCircle(Offset(w * 0.62, h * 0.72), w * 0.06, pearl);
+    canvas.drawCircle(Offset(w * 0.45, h * 0.67), w * 0.055, pearl);
   }
 
   @override
@@ -455,378 +510,6 @@ class _ICloudLogoPainter extends CustomPainter {
     canvas.drawCircle(Offset(w * 0.32, h * 0.52), h * 0.27, p);
     canvas.drawCircle(Offset(w * 0.58, h * 0.36), h * 0.32, p);
     canvas.drawCircle(Offset(w * 0.78, h * 0.58), h * 0.22, p);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _AppleLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final p = Paint()..color = Colors.white;
-    // Leaf
-    final leaf = Path()
-      ..moveTo(w * 0.5, h * 0.22)
-      ..quadraticBezierTo(w * 0.52, h * 0.04, w * 0.72, h * 0.02)
-      ..quadraticBezierTo(w * 0.72, h * 0.2, w * 0.5, h * 0.22)
-      ..close();
-    canvas.drawPath(leaf, p);
-    // Body with signature right bite
-    canvas.saveLayer(Rect.fromLTWH(0, 0, w, h), Paint());
-    final body = Path()
-      ..moveTo(w * 0.5, h * 0.3)
-      ..cubicTo(w * 0.26, h * 0.2, w * 0.05, h * 0.38, w * 0.08, h * 0.64)
-      ..cubicTo(w * 0.12, h * 0.88, w * 0.3, h * 1.0, w * 0.43, h * 0.94)
-      ..quadraticBezierTo(w * 0.5, h * 0.9, w * 0.57, h * 0.94)
-      ..cubicTo(w * 0.7, h * 1.0, w * 0.88, h * 0.88, w * 0.92, h * 0.64)
-      ..cubicTo(w * 0.95, h * 0.38, w * 0.74, h * 0.2, w * 0.5, h * 0.3)
-      ..close();
-    canvas.drawPath(body, p);
-    canvas.drawCircle(
-      Offset(w * 0.96, h * 0.53),
-      w * 0.22,
-      Paint()..blendMode = BlendMode.clear,
-    );
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _ShopeeLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    // Bag handle
-    canvas.drawArc(
-      Rect.fromLTWH(w * 0.28, h * 0.04, w * 0.44, h * 0.38),
-      math.pi,
-      math.pi,
-      false,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = w * 0.09
-        ..strokeCap = StrokeCap.round,
-    );
-    // Bag body
-    final bag = Path()
-      ..moveTo(w * 0.12, h * 0.26)
-      ..lineTo(w * 0.88, h * 0.26)
-      ..lineTo(w * 0.83, h * 0.94)
-      ..quadraticBezierTo(w * 0.82, h * 0.98, w * 0.76, h * 0.98)
-      ..lineTo(w * 0.24, h * 0.98)
-      ..quadraticBezierTo(w * 0.18, h * 0.98, w * 0.17, h * 0.94)
-      ..close();
-    canvas.drawPath(bag, Paint()..color = Colors.white);
-
-    // Signature 'S' letter
-    final tp = TextPainter(
-      text: TextSpan(
-        text: 'S',
-        style: TextStyle(
-          color: const Color(0xFFEE4D2D),
-          fontSize: h * 0.5,
-          fontWeight: FontWeight.w800,
-          height: 1.0,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, Offset(w * 0.5 - tp.width / 2, h * 0.62 - tp.height / 2));
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _LazadaLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    // Left facet
-    final left = Path()
-      ..moveTo(w * 0.5, h * 0.92)
-      ..lineTo(w * 0.1, h * 0.45)
-      ..lineTo(w * 0.28, h * 0.16)
-      ..lineTo(w * 0.5, h * 0.34)
-      ..close();
-    canvas.drawPath(left, Paint()..color = const Color(0xFFFF6B00));
-    // Right facet
-    final right = Path()
-      ..moveTo(w * 0.5, h * 0.92)
-      ..lineTo(w * 0.9, h * 0.45)
-      ..lineTo(w * 0.72, h * 0.16)
-      ..lineTo(w * 0.5, h * 0.34)
-      ..close();
-    canvas.drawPath(right, Paint()..color = const Color(0xFFFF007A));
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _GrabWordmarkPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final tp = TextPainter(
-      text: TextSpan(
-        text: 'Grab',
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: size.height * 0.72,
-          fontWeight: FontWeight.w900,
-          fontStyle: FontStyle.italic,
-          letterSpacing: -0.6,
-          height: 1.0,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(
-      canvas,
-      Offset((size.width - tp.width) / 2, (size.height - tp.height) / 2),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _HighlandsLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    // Iconic Highlands cream oval crest with highland mountain + coffee waves
-    canvas.drawOval(
-      Rect.fromLTWH(w * 0.04, h * 0.08, w * 0.92, h * 0.84),
-      Paint()
-        ..color = const Color(0xFFFDF3DC)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0,
-    );
-    final mountain = Path()
-      ..moveTo(w * 0.16, h * 0.62)
-      ..quadraticBezierTo(w * 0.38, h * 0.24, w * 0.52, h * 0.52)
-      ..quadraticBezierTo(w * 0.66, h * 0.3, w * 0.84, h * 0.62)
-      ..close();
-    canvas.drawPath(mountain, Paint()..color = const Color(0xFFFDF3DC));
-    canvas.drawLine(
-      Offset(w * 0.22, h * 0.74),
-      Offset(w * 0.78, h * 0.74),
-      Paint()
-        ..color = const Color(0xFFFDF3DC)
-        ..strokeWidth = 1.8
-        ..strokeCap = StrokeCap.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _StarbucksLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = Offset(size.width / 2, size.height / 2);
-    final r = size.width * 0.44;
-    canvas.drawCircle(
-      c,
-      r,
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0,
-    );
-    // 5-point crown star
-    final star = Path();
-    for (var i = 0; i < 10; i++) {
-      final rad = i.isEven ? r * 0.64 : r * 0.28;
-      final angle = -math.pi / 2 + i * math.pi / 5;
-      final pt = Offset(c.dx + math.cos(angle) * rad, c.dy + math.sin(angle) * rad);
-      if (i == 0) {
-        star.moveTo(pt.dx, pt.dy);
-      } else {
-        star.lineTo(pt.dx, pt.dy);
-      }
-    }
-    star.close();
-    canvas.drawPath(star, Paint()..color = Colors.white);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _UniqloLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    void paintLine(String text, double yFactor) {
-      final tp = TextPainter(
-        text: TextSpan(
-          text: text,
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: size.height * 0.36,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 1.0,
-            height: 1.0,
-          ),
-        ),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      tp.paint(
-        canvas,
-        Offset((size.width - tp.width) / 2, size.height * yFactor - tp.height / 2),
-      );
-    }
-
-    paintLine('UNI', 0.3);
-    paintLine('QLO', 0.72);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _CgvLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    // Classic CGV curved top arch + bold letters
-    canvas.drawArc(
-      Rect.fromLTWH(size.width * 0.12, 0, size.width * 0.76, size.height * 0.44),
-      math.pi,
-      math.pi,
-      false,
-      Paint()
-        ..color = Colors.white.withValues(alpha: 0.85)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.6,
-    );
-    final tp = TextPainter(
-      text: TextSpan(
-        text: 'CGV',
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: size.height * 0.52,
-          fontWeight: FontWeight.w900,
-          letterSpacing: 0.6,
-          height: 1.0,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(
-      canvas,
-      Offset((size.width - tp.width) / 2, size.height * 0.58 - tp.height / 2),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _MomoLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final p = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.12
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    // Iconic 2x2 MoMo grid ('m' + 'o' / 'm' + 'o')
-    canvas.drawCircle(Offset(w * 0.74, h * 0.28), w * 0.14, p);
-    canvas.drawCircle(Offset(w * 0.74, h * 0.72), w * 0.14, p);
-    void drawM(double topY) {
-      final path = Path()
-        ..moveTo(w * 0.12, topY + h * 0.28)
-        ..lineTo(w * 0.12, topY + h * 0.08)
-        ..quadraticBezierTo(w * 0.22, topY, w * 0.3, topY + h * 0.14)
-        ..quadraticBezierTo(w * 0.38, topY, w * 0.48, topY + h * 0.08)
-        ..lineTo(w * 0.48, topY + h * 0.28);
-      canvas.drawPath(path, p);
-    }
-
-    drawM(h * 0.12);
-    drawM(h * 0.56);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _ZaloPayLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    canvas.drawPath(
-      Path()
-        ..moveTo(w * 0.2, h * 0.22)
-        ..lineTo(w * 0.8, h * 0.22)
-        ..lineTo(w * 0.2, h * 0.78)
-        ..lineTo(w * 0.8, h * 0.78),
-      Paint()
-        ..color = Colors.white
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = w * 0.15
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _VcbLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    // Vietcombank iconic angled green-lime twin wing V-heart
-    final path = Path()
-      ..moveTo(w * 0.14, h * 0.26)
-      ..quadraticBezierTo(w * 0.36, h * 0.1, w * 0.5, h * 0.4)
-      ..quadraticBezierTo(w * 0.64, h * 0.1, w * 0.86, h * 0.26)
-      ..lineTo(w * 0.5, h * 0.88)
-      ..close();
-    canvas.drawPath(path, Paint()..color = const Color(0xFFB4F272));
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _TcbLogoPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    // Techcombank iconic twin interlocking diamonds
-    final p = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.11
-      ..strokeJoin = StrokeJoin.miter;
-    Path diamond(double cx) => Path()
-      ..moveTo(cx, h * 0.18)
-      ..lineTo(cx + w * 0.24, h * 0.5)
-      ..lineTo(cx, h * 0.82)
-      ..lineTo(cx - w * 0.24, h * 0.5)
-      ..close();
-    canvas.drawPath(diamond(w * 0.37), p);
-    canvas.drawPath(diamond(w * 0.63), p);
   }
 
   @override
@@ -922,7 +605,7 @@ class ContactlessWaveIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Transform.rotate(
-      angle: 1.5708,
+      angle: math.pi / 2,
       child: Icon(CupertinoIcons.wifi, size: size, color: color),
     );
   }

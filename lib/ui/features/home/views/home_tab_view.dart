@@ -11,6 +11,7 @@ import '../../../core/theme/kova_theme.dart';
 import '../../../core/widgets/brand_badge.dart';
 import '../../../core/widgets/kova_apple_motion.dart';
 import '../../../core/widgets/kova_avatar_circle.dart';
+import '../../../core/widgets/kova_bank_card_artwork.dart';
 import '../../../core/widgets/kova_micro_widgets.dart';
 
 class HomeTabView extends StatefulWidget {
@@ -718,7 +719,7 @@ class _HomeTabViewState extends State<HomeTabView> {
                         },
                         child: Container(
                           margin: const EdgeInsets.only(right: 8),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          padding: const EdgeInsets.fromLTRB(7, 0, 12, 0),
                           decoration: BoxDecoration(
                             color: p.card,
                             borderRadius: BorderRadius.circular(999),
@@ -727,15 +728,12 @@ class _HomeTabViewState extends State<HomeTabView> {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Color(tpl.brandColorValue),
-                                ),
+                              BrandSquircleBadge(
+                                logoKey: tpl.brandLogo,
+                                colorValue: tpl.brandColorValue,
+                                size: 22,
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 7),
                               Text(
                                 '${tpl.title} · ${VnFormat.shortVnd(tpl.amount)}',
                                 style: p.textStyle(
@@ -1312,86 +1310,72 @@ class _HomeTabViewState extends State<HomeTabView> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (final preset in const [
-                        (
-                          'Vietcombank',
-                          'Tài khoản chính',
-                          CardNetwork.visa,
-                          0xFF065F46,
-                          [0xFF065F46, 0xFF047857],
-                        ),
-                        (
-                          'MB Bank',
-                          'Tài khoản ngân hàng',
-                          CardNetwork.visa,
-                          0xFF1E3A8A,
-                          [0xFF1D4ED8, 0xFF1E3A8A],
-                        ),
-                        (
-                          'Techcombank',
-                          'Tài khoản ngân hàng',
-                          CardNetwork.mastercard,
-                          0xFFB91C1C,
-                          [0xFFDC2626, 0xFF7F1D1D],
-                        ),
-                        (
-                          'MoMo',
-                          'Ví điện tử',
-                          CardNetwork.ewallet,
-                          0xFFBE185D,
-                          [0xFFD82D8B, 0xFF831843],
-                        ),
-                        (
-                          'Tiền mặt',
-                          'Ví cá nhân',
-                          CardNetwork.ewallet,
-                          0xFFD97706,
-                          [0xFFD97706, 0xFF92400E],
-                        ),
+                      for (final bankId in const [
+                        'mb',
+                        'vcb',
+                        'tcb',
+                        'acb',
+                        'momo',
+                        'cash',
                       ])
-                        GestureDetector(
-                          onTap: () {
-                            HapticFeedback.mediumImpact();
-                            vm.addWallet(
-                              name: preset.$1,
-                              label: preset.$2,
-                              initialBalance: 0,
-                              network: preset.$3,
-                              colorValue: preset.$4,
-                              gradientColors: preset.$5,
+                        Builder(
+                          builder: (context) {
+                            final spec = KovaBankSpec.byId(bankId)!;
+                            return GestureDetector(
+                              onTap: () {
+                                HapticFeedback.mediumImpact();
+                                vm.addWallet(
+                                  name: spec.name,
+                                  label: spec.defaultLabel,
+                                  initialBalance: 0,
+                                  network: spec.defaultNetwork,
+                                  colorValue: spec.brandColor,
+                                  gradientColors: spec.cardGradient,
+                                );
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: p.cardSub,
+                                  borderRadius: BorderRadius.circular(13),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (spec.hasAssetLogo) ...[
+                                      BankLogoImage(
+                                        spec: spec,
+                                        height: 14,
+                                        maxWidth: 42,
+                                        platinumSilver: p.isDark,
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ] else ...[
+                                      Container(
+                                        width: 8,
+                                        height: 8,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color: Color(spec.brandColor),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                    ],
+                                    Text(
+                                      '+ ${spec.name}',
+                                      style: p.textStyle(
+                                        size: 12,
+                                        weight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             );
                           },
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 11,
-                              vertical: 7,
-                            ),
-                            decoration: BoxDecoration(
-                              color: p.cardSub,
-                              borderRadius: BorderRadius.circular(13),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: Color(preset.$4),
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  '+ ${preset.$1}',
-                                  style: p.textStyle(
-                                    size: 12,
-                                    weight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
                         ),
                     ],
                   ),
@@ -1409,6 +1393,14 @@ class _HomeTabViewState extends State<HomeTabView> {
                 itemBuilder: (context, idx) {
                   final w = vm.wallets[idx];
                   final selected = vm.walletFilterId == w.id;
+                  final bankSpec = KovaBankSpec.resolve(
+                    w.name,
+                    badge: w.badge,
+                  );
+                  final miniGradient =
+                      (bankSpec?.cardGradient ?? w.gradientColors)
+                          .map(Color.new)
+                          .toList();
                   return GestureDetector(
                     onTap: () {
                       HapticFeedback.selectionClick();
@@ -1416,90 +1408,130 @@ class _HomeTabViewState extends State<HomeTabView> {
                     },
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
-                      width: 150,
-                      padding: const EdgeInsets.all(14),
+                      width: 158,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(22),
                         gradient: LinearGradient(
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
-                          colors: w.gradientColors.map(Color.new).toList(),
+                          colors: miniGradient,
                         ),
                         border: selected
                             ? Border.all(color: p.accent, width: 2.2)
                             : null,
                         boxShadow: [
                           BoxShadow(
-                            color: Color(w.colorValue).withValues(alpha: 0.26),
+                            color: Colors.black.withValues(alpha: 0.28),
                             blurRadius: 16,
                             spreadRadius: -5,
                             offset: const Offset(0, 9),
                           ),
                         ],
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  w.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w600,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(
+                          selected ? 20 : 22,
+                        ),
+                        child: Stack(
+                          children: [
+                            Positioned.fill(
+                              child: BankPlatinumReliefBackdrop(
+                                spec: bankSpec,
+                                compact: true,
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      Expanded(
+                                        child: Align(
+                                          alignment: Alignment.centerLeft,
+                                          child:
+                                              bankSpec != null &&
+                                                  bankSpec.hasAssetLogo
+                                              ? BankLogoImage(
+                                                  spec: bankSpec,
+                                                  height: 17,
+                                                  maxWidth: 78,
+                                                  platinumSilver: true,
+                                                )
+                                              : Text(
+                                                  w.name,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w600,
+                                                  ),
+                                                ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        w.cardNumber.length >= 4
+                                            ? w.cardNumber.substring(
+                                                w.cardNumber.length - 4,
+                                              )
+                                            : w.cardNumber,
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.68,
+                                          ),
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
-                              ),
-                              Text(
-                                w.cardNumber.length >= 4
-                                    ? w.cardNumber.substring(
-                                        w.cardNumber.length - 4,
-                                      )
-                                    : w.cardNumber,
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.65),
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                w.isCreditCard ? 'Dư nợ tín dụng' : w.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.7),
-                                  fontSize: 11,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              PrivacyBlurMorph(
-                                isPrivate: vm.isPrivate,
-                                child: Text(
-                                  w.isCreditCard
-                                      ? (w.creditDebt > 0
-                                            ? '−${VnFormat.shortVnd(w.creditDebt)}'
-                                            : '0 đ')
-                                      : '${w.balance < 0 ? '−' : ''}${VnFormat.shortVnd(w.balance)}',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w700,
+                                  Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        w.isCreditCard
+                                            ? 'Dư nợ tín dụng'
+                                            : w.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.72,
+                                          ),
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      PrivacyBlurMorph(
+                                        isPrivate: vm.isPrivate,
+                                        child: Text(
+                                          w.isCreditCard
+                                              ? (w.creditDebt > 0
+                                                    ? '−${VnFormat.shortVnd(w.creditDebt)}'
+                                                    : '0 đ')
+                                              : '${w.balance < 0 ? '−' : ''}${VnFormat.shortVnd(w.balance)}',
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 14.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                ),
+                                ],
                               ),
-                            ],
-                          ),
-                        ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   );
