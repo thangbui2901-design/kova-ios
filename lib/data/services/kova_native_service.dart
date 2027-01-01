@@ -41,6 +41,33 @@ class IncomingNativeIntent {
   final String? actionType;
 }
 
+enum NativeBiometryKind { faceId, touchId, none }
+
+@immutable
+class DeviceCapabilities {
+  const DeviceCapabilities({
+    this.biometryKind = NativeBiometryKind.faceId,
+    this.deviceName = 'iPhone',
+  });
+
+  final NativeBiometryKind biometryKind;
+  final String deviceName;
+
+  bool get isTouchId => biometryKind == NativeBiometryKind.touchId;
+  String get biometricLabel => isTouchId ? 'Touch ID' : 'Face ID';
+}
+
+@immutable
+class DeviceTiltReading {
+  const DeviceTiltReading(this.dx, this.dy);
+
+  /// Normalized horizontal roll in [-1.0, 1.0].
+  final double dx;
+
+  /// Normalized vertical pitch in [-1.0, 1.0].
+  final double dy;
+}
+
 @immutable
 class BillNotificationPayload {
   const BillNotificationPayload({
@@ -86,9 +113,12 @@ class KovaNativeService {
       StreamController<VoiceInputEvent>.broadcast();
   final StreamController<IncomingNativeIntent> _intentCtrl =
       StreamController<IncomingNativeIntent>.broadcast();
+  final StreamController<DeviceTiltReading> _tiltCtrl =
+      StreamController<DeviceTiltReading>.broadcast();
 
   Stream<VoiceInputEvent> get voiceStream => _voiceCtrl.stream;
   Stream<IncomingNativeIntent> get intentStream => _intentCtrl.stream;
+  Stream<DeviceTiltReading> get tiltStream => _tiltCtrl.stream;
 
   bool get isNativeIos => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
 
@@ -117,6 +147,11 @@ class KovaNativeService {
             IncomingNativeIntent(kind: 'quick_action', actionType: action),
           );
         }
+      case 'onTiltUpdate':
+        final args = (call.arguments as Map?)?.cast<String, dynamic>() ?? {};
+        final dx = (args['dx'] as num?)?.toDouble() ?? 0.0;
+        final dy = (args['dy'] as num?)?.toDouble() ?? 0.0;
+        _tiltCtrl.add(DeviceTiltReading(dx.clamp(-1.0, 1.0), dy.clamp(-1.0, 1.0)));
     }
   }
 
@@ -292,8 +327,82 @@ class KovaNativeService {
     }
   }
 
+  Future<DeviceCapabilities> getDeviceCapabilities() async {
+    if (!isNativeIos) return const DeviceCapabilities();
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'getDeviceCapabilities',
+      );
+      if (raw == null) return const DeviceCapabilities();
+      final bio = raw['biometryType'] as String? ?? 'faceId';
+      final kind = switch (bio) {
+        'touchId' => NativeBiometryKind.touchId,
+        'none' => NativeBiometryKind.none,
+        _ => NativeBiometryKind.faceId,
+      };
+      final name = (raw['deviceName'] as String?)?.trim() ?? 'iPhone';
+      return DeviceCapabilities(
+        biometryKind: kind,
+        deviceName: name.isEmpty ? 'iPhone' : name,
+      );
+    } on PlatformException {
+      return const DeviceCapabilities();
+    } on MissingPluginException {
+      return const DeviceCapabilities();
+    }
+  }
+
+  /// Generates a sharp high-DPI QR PNG via native Apple CoreImage `CIQRCodeGenerator`.
+  Future<Uint8List?> generateQrCodePng(String content) async {
+    if (!isNativeIos || content.isEmpty) return null;
+    try {
+      return await _channel.invokeMethod<Uint8List>('generateQrCode', {
+        'content': content,
+      });
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// Opens native iOS AVCaptureSession QR scanner and returns scanned string (or null).
+  Future<String?> scanQrCode() async {
+    if (!isNativeIos) return null;
+    try {
+      return await _channel.invokeMethod<String>('scanQrCode');
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  Future<void> startTiltUpdates() async {
+    if (!isNativeIos) return;
+    try {
+      await _channel.invokeMethod<void>('startTiltUpdates');
+    } on PlatformException {
+      // Ignore on unsupported devices
+    } on MissingPluginException {
+      // Ignore
+    }
+  }
+
+  Future<void> stopTiltUpdates() async {
+    if (!isNativeIos) return;
+    try {
+      await _channel.invokeMethod<void>('stopTiltUpdates');
+    } on PlatformException {
+      // Ignore
+    } on MissingPluginException {
+      // Ignore
+    }
+  }
+
   void dispose() {
     _voiceCtrl.close();
     _intentCtrl.close();
+    _tiltCtrl.close();
   }
 }

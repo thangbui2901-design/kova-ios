@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../data/services/biometric_auth_service.dart';
+import '../../../../data/services/kova_native_service.dart';
 import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
@@ -52,6 +53,7 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
   Color? _statusColor;
 
   Offset? _cardPointer;
+  StreamSubscription<DeviceTiltReading>? _tiltSub;
   Timer? _startTimer;
   Timer? _phaseTimer;
   Timer? _unlockTimer;
@@ -93,6 +95,19 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _startSplashSequence();
     });
+
+    if (widget.viewModel.nativeService.isNativeIos) {
+      unawaited(widget.viewModel.nativeService.startTiltUpdates());
+      _tiltSub = widget.viewModel.nativeService.tiltStream.listen((reading) {
+        if (!mounted || !_isLoginPhase) return;
+        setState(() {
+          _cardPointer = Offset(
+            (0.5 + reading.dx * 0.44).clamp(0.04, 0.96),
+            (0.5 + reading.dy * 0.44).clamp(0.04, 0.96),
+          );
+        });
+      });
+    }
   }
 
   @override
@@ -151,9 +166,11 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
     if (!mounted) return;
 
     if (outcome == BiometricAuthStatus.cancelledOrFailed) {
+      final bioLabel = widget.viewModel.biometricLabel;
       setState(() {
         _isAuthenticating = false;
-        _statusText = 'Xác thực Face ID chưa hoàn tất · Hãy thử lại hoặc nhập mật khẩu';
+        _statusText =
+            'Xác thực $bioLabel chưa hoàn tất · Hãy thử lại hoặc nhập mật khẩu';
         _statusColor = p.neg;
       });
       return;
@@ -201,6 +218,10 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
 
   @override
   void dispose() {
+    _tiltSub?.cancel();
+    if (widget.viewModel.nativeService.isNativeIos) {
+      unawaited(widget.viewModel.nativeService.stopTiltUpdates());
+    }
     _clearTimers();
     _logoCtrl.dispose();
     _dockCtrl.dispose();
@@ -231,6 +252,7 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
           builder: (context, constraints) {
             final width = constraints.maxWidth;
             final height = constraints.maxHeight;
+            final isCompact = height < 700 || width < 380;
             final safeTop = MediaQuery.paddingOf(context).top;
             final safeBottom = MediaQuery.paddingOf(context).bottom;
 
@@ -414,7 +436,7 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: p.textStyle(
-                                                  size: 29,
+                                                  size: isCompact ? 24 : 29,
                                                   weight: FontWeight.w700,
                                                   height: 1.15,
                                                   letterSpacing: -0.5,
@@ -435,12 +457,13 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
                                       child: Transform.scale(
                                         scale: 0.94 + 0.06 * cardT,
                                         child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            vertical: 18,
+                                          padding: EdgeInsets.symmetric(
+                                            vertical: isCompact ? 10 : 18,
                                           ),
                                           child: _buildFloatingMetalCard(
                                             ownerName,
                                             math.max(240.0, width - 48.0),
+                                            cardHeight: isCompact ? 168 : 192,
                                           ),
                                         ),
                                       ),
@@ -453,8 +476,8 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
                                     child: Transform.translate(
                                       offset: Offset(0, (1 - ctrlT) * 18),
                                       child: Padding(
-                                        padding: const EdgeInsets.only(
-                                          bottom: 24,
+                                        padding: EdgeInsets.only(
+                                          bottom: isCompact ? 14 : 24,
                                         ),
                                         child: _buildBankingControls(p),
                                       ),
@@ -531,7 +554,11 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
     );
   }
 
-  Widget _buildFloatingMetalCard(String ownerName, double cardWidth) {
+  Widget _buildFloatingMetalCard(
+    String ownerName,
+    double cardWidth, {
+    double cardHeight = 192,
+  }) {
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: _ambientCtrl,
@@ -555,7 +582,7 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
                   setState(() {
                     _cardPointer = Offset(
                       (e.localPosition.dx / cardWidth).clamp(0.0, 1.0),
-                      (e.localPosition.dy / 192).clamp(0.0, 1.0),
+                      (e.localPosition.dy / cardHeight).clamp(0.0, 1.0),
                     );
                   });
                 },
@@ -565,7 +592,7 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
                     setState(() {
                       _cardPointer = Offset(
                         (d.localPosition.dx / cardWidth).clamp(0.0, 1.0),
-                        (d.localPosition.dy / 192).clamp(0.0, 1.0),
+                        (d.localPosition.dy / cardHeight).clamp(0.0, 1.0),
                       );
                     });
                   },
@@ -585,7 +612,7 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
                       ..rotateX(rotX)
                       ..rotateY(rotY),
                     child: Container(
-                      height: 192,
+                      height: cardHeight,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(26),
                         gradient: const LinearGradient(
@@ -927,11 +954,11 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
 
               if (faceIdEnabled) ...[
                 const SizedBox(width: 10),
-                // Compact Borderless Circular Face ID Button triggering native iOS Face ID directly
+                // Compact Borderless Circular Face ID / Touch ID Button (auto-adapts for iOS 15 Home-button iPhones!)
                 GestureDetector(
                   onTap: _triggerNativeFaceId,
                   child: Tooltip(
-                    message: 'Mở khóa bằng Face ID',
+                    message: 'Mở khóa bằng ${widget.viewModel.biometricLabel}',
                     child: Container(
                       width: 52,
                       height: 52,
@@ -947,9 +974,9 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
                             child: Center(
                               child: CustomPaint(
                                 size: const Size(23, 23),
-                                painter: _FaceIdButtonIconPainter(
-                                  color: p.accent,
-                                ),
+                                painter: widget.viewModel.isTouchIdDevice
+                                    ? _TouchIdButtonIconPainter(color: p.accent)
+                                    : _FaceIdButtonIconPainter(color: p.accent),
                               ),
                             ),
                           ),
@@ -1169,5 +1196,62 @@ class _FaceIdButtonIconPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _FaceIdButtonIconPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// Crisp Apple Touch ID concentric fingerprint arcs vector for iOS 15 Home-button iPhones.
+class _TouchIdButtonIconPainter extends CustomPainter {
+  const _TouchIdButtonIconPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width / 24.0;
+    canvas.save();
+    canvas.scale(s, s);
+
+    final p = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.75
+      ..strokeCap = StrokeCap.round;
+
+    // Outer arc
+    canvas.drawArc(
+      const Rect.fromLTRB(3.5, 2.5, 20.5, 21.5),
+      -math.pi * 0.88,
+      math.pi * 0.76,
+      false,
+      p,
+    );
+    // Mid-outer left/right ridges
+    canvas.drawArc(
+      const Rect.fromLTRB(6.0, 5.2, 18.0, 20.5),
+      -math.pi * 0.92,
+      math.pi * 1.38,
+      false,
+      p,
+    );
+    // Inner ridge
+    canvas.drawArc(
+      const Rect.fromLTRB(8.6, 8.0, 15.4, 19.2),
+      -math.pi * 0.82,
+      math.pi * 1.15,
+      false,
+      p,
+    );
+    // Core line
+    canvas.drawPath(
+      Path()
+        ..moveTo(12, 11.2)
+        ..quadraticBezierTo(12.2, 15.2, 10.6, 19.8),
+      p,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _TouchIdButtonIconPainter oldDelegate) =>
       oldDelegate.color != color;
 }

@@ -41,57 +41,122 @@ const _tabs = [
   ),
 ];
 
-/// Borderless Floating Liquid Glass Bottom Dock with silky sliding pill
-/// + detached matching translucent `+` button (zero visible outline rings!).
-class LiquidGlassDock extends StatelessWidget {
+/// Borderless Floating Liquid Glass Bottom Dock with continuous draggable
+/// frosted pill + detached matching translucent `+` button (zero outline rings!).
+class LiquidGlassDock extends StatefulWidget {
   const LiquidGlassDock({
     super.key,
     required this.activeIndex,
     required this.style,
-    required this.minimized,
     required this.onSelectTab,
     required this.onTapAdd,
     this.onLongPressAdd,
+    this.onRetapActiveTab,
   });
 
   final int activeIndex;
   final BottomBarStyle style;
-  final bool minimized;
   final ValueChanged<int> onSelectTab;
   final VoidCallback onTapAdd;
   final VoidCallback? onLongPressAdd;
+  final ValueChanged<int>? onRetapActiveTab;
+
+  @override
+  State<LiquidGlassDock> createState() => _LiquidGlassDockState();
+}
+
+class _LiquidGlassDockState extends State<LiquidGlassDock> {
+  double? _dragPillLeft;
+  int? _dragHoveredIdx;
+
+  void _handleTabTap(int i) {
+    HapticFeedback.selectionClick();
+    if (i == widget.activeIndex) {
+      widget.onRetapActiveTab?.call(i);
+    } else {
+      widget.onSelectTab(i);
+    }
+  }
+
+  void _onPillDragStart(DragStartDetails d, double maxWidth) {
+    final slotW = maxWidth / _tabs.length;
+    final left = (d.localPosition.dx - slotW / 2).clamp(0.0, maxWidth - slotW);
+    final idx = (d.localPosition.dx / slotW)
+        .floor()
+        .clamp(0, _tabs.length - 1);
+    setState(() {
+      _dragPillLeft = left;
+      _dragHoveredIdx = idx;
+    });
+    if (idx != widget.activeIndex) {
+      HapticFeedback.selectionClick();
+    }
+  }
+
+  void _onPillDragUpdate(DragUpdateDetails d, double maxWidth) {
+    final slotW = maxWidth / _tabs.length;
+    final left = (d.localPosition.dx - slotW / 2).clamp(0.0, maxWidth - slotW);
+    final idx = (d.localPosition.dx / slotW)
+        .floor()
+        .clamp(0, _tabs.length - 1);
+    if (idx != _dragHoveredIdx) {
+      HapticFeedback.selectionClick();
+    }
+    setState(() {
+      _dragPillLeft = left;
+      _dragHoveredIdx = idx;
+    });
+  }
+
+  void _onPillDragEnd() {
+    final target = _dragHoveredIdx;
+    setState(() {
+      _dragPillLeft = null;
+      _dragHoveredIdx = null;
+    });
+    if (target != null && target != widget.activeIndex) {
+      widget.onSelectTab(target);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
     final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final isCompact = MediaQuery.sizeOf(context).width < 380;
 
     return RepaintBoundary(
-      child: AnimatedSlide(
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutQuart,
-        offset: minimized ? const Offset(0, 0.22) : Offset.zero,
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 240),
-          opacity: minimized ? 0.72 : 1.0,
-          child: switch (style) {
-            BottomBarStyle.liquidGlass => _buildLiquidGlass(p, bottomInset),
-            BottomBarStyle.native => _buildNativeBar(p, bottomInset),
-            BottomBarStyle.minimal => _buildMinimalCapsule(p, bottomInset),
-          },
-        ),
-      ),
+      child: switch (widget.style) {
+        BottomBarStyle.liquidGlass =>
+          _buildLiquidGlass(p, bottomInset, isCompact),
+        BottomBarStyle.native => _buildNativeBar(p, bottomInset),
+        BottomBarStyle.minimal =>
+          _buildMinimalCapsule(p, bottomInset, isCompact),
+      },
     );
   }
 
-  Widget _buildLiquidGlass(KovaPalette p, double bottomInset) {
+  Widget _buildLiquidGlass(
+    KovaPalette p,
+    double bottomInset,
+    bool isCompact,
+  ) {
+    final barHeight = isCompact ? 52.0 : 56.0;
+    final effectiveIdx = _dragHoveredIdx ?? widget.activeIndex;
+    final isDragging = _dragPillLeft != null;
+
     return Padding(
-      padding: EdgeInsets.fromLTRB(16, 0, 16, bottomInset + 12),
+      padding: EdgeInsets.fromLTRB(
+        isCompact ? 12 : 16,
+        0,
+        isCompact ? 12 : 16,
+        bottomInset + 12,
+      ),
       child: Row(
         children: [
           Expanded(
             child: _GlassShell(
-              height: 56,
+              height: barHeight,
               radius: 999,
               palette: p,
               child: Padding(
@@ -99,96 +164,110 @@ class LiquidGlassDock extends StatelessWidget {
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final slotWidth = constraints.maxWidth / _tabs.length;
-                    return Stack(
-                      children: [
-                        AnimatedPositioned(
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.easeOutQuart,
-                          left: activeIndex * slotWidth,
-                          top: 0,
-                          bottom: 0,
-                          width: slotWidth,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: p.dockSlider,
-                              borderRadius: BorderRadius.circular(999),
-                            ),
-                          ),
-                        ),
-                        Row(
-                          children: List.generate(_tabs.length, (i) {
-                            final tab = _tabs[i];
-                            final active = i == activeIndex;
-                            return Expanded(
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  onSelectTab(i);
-                                },
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    AnimatedScale(
-                                      duration: const Duration(
-                                        milliseconds: 200,
-                                      ),
-                                      curve: Curves.easeOutQuart,
-                                      scale: active ? 1.06 : 1.0,
-                                      child: Icon(
-                                        active
-                                            ? tab.filledIcon
-                                            : tab.outlineIcon,
-                                        size: 20,
-                                        color: active ? p.text : p.muted,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      tab.label,
-                                      maxLines: 1,
-                                      style: p.textStyle(
-                                        size: 10.5,
-                                        weight: active
-                                            ? FontWeight.w600
-                                            : FontWeight.w500,
-                                        color: active ? p.text : p.muted,
-                                      ),
-                                    ),
-                                  ],
+                    final pillLeft =
+                        _dragPillLeft ?? (widget.activeIndex * slotWidth);
+                    return GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onHorizontalDragStart: (d) =>
+                          _onPillDragStart(d, constraints.maxWidth),
+                      onHorizontalDragUpdate: (d) =>
+                          _onPillDragUpdate(d, constraints.maxWidth),
+                      onHorizontalDragEnd: (_) => _onPillDragEnd(),
+                      onHorizontalDragCancel: _onPillDragEnd,
+                      child: Stack(
+                        children: [
+                          AnimatedPositioned(
+                            duration: isDragging
+                                ? Duration.zero
+                                : const Duration(milliseconds: 300),
+                            curve: Curves.easeOutQuart,
+                            left: pillLeft,
+                            top: 0,
+                            bottom: 0,
+                            width: slotWidth,
+                            child: AnimatedScale(
+                              duration: const Duration(milliseconds: 140),
+                              scale: isDragging ? 1.04 : 1.0,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: p.dockSlider,
+                                  borderRadius: BorderRadius.circular(999),
                                 ),
                               ),
-                            );
-                          }),
-                        ),
-                      ],
+                            ),
+                          ),
+                          Row(
+                            children: List.generate(_tabs.length, (i) {
+                              final tab = _tabs[i];
+                              final active = i == effectiveIdx;
+                              return Expanded(
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => _handleTabTap(i),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      AnimatedScale(
+                                        duration: const Duration(
+                                          milliseconds: 200,
+                                        ),
+                                        curve: Curves.easeOutQuart,
+                                        scale: active ? 1.07 : 1.0,
+                                        child: Icon(
+                                          active
+                                              ? tab.filledIcon
+                                              : tab.outlineIcon,
+                                          size: isCompact ? 18.5 : 20,
+                                          color: active ? p.text : p.muted,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        tab.label,
+                                        maxLines: 1,
+                                        style: p.textStyle(
+                                          size: isCompact ? 10 : 10.5,
+                                          weight: active
+                                              ? FontWeight.w600
+                                              : FontWeight.w500,
+                                          color: active ? p.text : p.muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            }),
+                          ),
+                        ],
+                      ),
                     );
                   },
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          SizedBox(width: isCompact ? 8 : 10),
           // Detached borderless frosted glass '+' circle (long-press -> Voice!)
           GestureDetector(
             onTap: () {
               HapticFeedback.lightImpact();
-              onTapAdd();
+              widget.onTapAdd();
             },
-            onLongPress: onLongPressAdd == null
+            onLongPress: widget.onLongPressAdd == null
                 ? null
                 : () {
                     HapticFeedback.heavyImpact();
-                    onLongPressAdd!();
+                    widget.onLongPressAdd!();
                   },
             child: _GlassShell(
-              height: 56,
-              width: 56,
+              height: barHeight,
+              width: barHeight,
               radius: 999,
               palette: p,
               child: Center(
                 child: CustomPaint(
-                  size: const Size(20, 20),
+                  size: Size(isCompact ? 18 : 20, isCompact ? 18 : 20),
                   painter: _DelicatePlusPainter(color: p.accent),
                 ),
               ),
@@ -215,13 +294,13 @@ class LiquidGlassDock extends StatelessWidget {
                   child: GestureDetector(
                     onTap: () {
                       HapticFeedback.lightImpact();
-                      onTapAdd();
+                      widget.onTapAdd();
                     },
-                    onLongPress: onLongPressAdd == null
+                    onLongPress: widget.onLongPressAdd == null
                         ? null
                         : () {
                             HapticFeedback.heavyImpact();
-                            onLongPressAdd!();
+                            widget.onLongPressAdd!();
                           },
                     child: Container(
                       width: 42,
@@ -251,14 +330,11 @@ class LiquidGlassDock extends StatelessWidget {
 
   Widget _nativeTab(KovaPalette p, int index) {
     final tab = _tabs[index];
-    final active = index == activeIndex;
+    final active = index == widget.activeIndex;
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onSelectTab(index);
-        },
+        onTap: () => _handleTabTap(index),
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(
@@ -285,13 +361,20 @@ class LiquidGlassDock extends StatelessWidget {
     );
   }
 
-  Widget _buildMinimalCapsule(KovaPalette p, double bottomInset) {
+  Widget _buildMinimalCapsule(
+    KovaPalette p,
+    double bottomInset,
+    bool isCompact,
+  ) {
+    final effectiveIdx = _dragHoveredIdx ?? widget.activeIndex;
+    final isDragging = _dragPillLeft != null;
+
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset + 12),
       child: Center(
         child: _GlassShell(
-          height: 54,
-          width: 268,
+          height: isCompact ? 50 : 54,
+          width: isCompact ? 250 : 268,
           radius: 999,
           palette: p,
           child: Padding(
@@ -302,47 +385,57 @@ class LiquidGlassDock extends StatelessWidget {
                   child: LayoutBuilder(
                     builder: (context, constraints) {
                       final w = constraints.maxWidth / _tabs.length;
-                      return Stack(
-                        children: [
-                          AnimatedPositioned(
-                            duration: const Duration(milliseconds: 300),
-                            curve: Curves.easeOutQuart,
-                            left: activeIndex * w,
-                            top: 0,
-                            bottom: 0,
-                            width: w,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: p.dockSlider,
-                                borderRadius: BorderRadius.circular(999),
+                      final pillLeft =
+                          _dragPillLeft ?? (widget.activeIndex * w);
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onHorizontalDragStart: (d) =>
+                            _onPillDragStart(d, constraints.maxWidth),
+                        onHorizontalDragUpdate: (d) =>
+                            _onPillDragUpdate(d, constraints.maxWidth),
+                        onHorizontalDragEnd: (_) => _onPillDragEnd(),
+                        onHorizontalDragCancel: _onPillDragEnd,
+                        child: Stack(
+                          children: [
+                            AnimatedPositioned(
+                              duration: isDragging
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 300),
+                              curve: Curves.easeOutQuart,
+                              left: pillLeft,
+                              top: 0,
+                              bottom: 0,
+                              width: w,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: p.dockSlider,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
                               ),
                             ),
-                          ),
-                          Row(
-                            children: List.generate(_tabs.length, (i) {
-                              final tab = _tabs[i];
-                              final active = i == activeIndex;
-                              return Expanded(
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  onTap: () {
-                                    HapticFeedback.selectionClick();
-                                    onSelectTab(i);
-                                  },
-                                  child: Center(
-                                    child: Icon(
-                                      active
-                                          ? tab.filledIcon
-                                          : tab.outlineIcon,
-                                      size: 21,
-                                      color: active ? p.text : p.muted,
+                            Row(
+                              children: List.generate(_tabs.length, (i) {
+                                final tab = _tabs[i];
+                                final active = i == effectiveIdx;
+                                return Expanded(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onTap: () => _handleTabTap(i),
+                                    child: Center(
+                                      child: Icon(
+                                        active
+                                            ? tab.filledIcon
+                                            : tab.outlineIcon,
+                                        size: 21,
+                                        color: active ? p.text : p.muted,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              );
-                            }),
-                          ),
-                        ],
+                                );
+                              }),
+                            ),
+                          ],
+                        ),
                       );
                     },
                   ),
@@ -351,17 +444,17 @@ class LiquidGlassDock extends StatelessWidget {
                 GestureDetector(
                   onTap: () {
                     HapticFeedback.lightImpact();
-                    onTapAdd();
+                    widget.onTapAdd();
                   },
-                  onLongPress: onLongPressAdd == null
+                  onLongPress: widget.onLongPressAdd == null
                       ? null
                       : () {
                           HapticFeedback.heavyImpact();
-                          onLongPressAdd!();
+                          widget.onLongPressAdd!();
                         },
                   child: Container(
-                    width: 44,
-                    height: 44,
+                    width: isCompact ? 42 : 44,
+                    height: isCompact ? 42 : 44,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: p.accentSoft,

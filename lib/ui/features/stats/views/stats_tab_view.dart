@@ -8,6 +8,7 @@ import '../../../../domain/models/finance_models.dart';
 import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
+import '../../../core/widgets/brand_badge.dart';
 import '../../../core/widgets/kova_micro_widgets.dart';
 
 class StatsTabView extends StatelessWidget {
@@ -16,11 +17,15 @@ class StatsTabView extends StatelessWidget {
     required this.viewModel,
     required this.scrollController,
     required this.onOpenMonthlyRecap,
+    this.onOpenTransactionDetail,
+    this.onOpenCategoryDrilldown,
   });
 
   final KovaViewModel viewModel;
   final ScrollController scrollController;
   final VoidCallback onOpenMonthlyRecap;
+  final ValueChanged<FinanceTransaction>? onOpenTransactionDetail;
+  final ValueChanged<CategoryStat>? onOpenCategoryDrilldown;
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +60,12 @@ class StatsTabView extends StatelessWidget {
         .toInt();
     final calSpend = dailySpend.isEmpty ? 0 : dailySpend[calDay - 1];
     final calNote = vm.calendarSummaryForDay(calDay);
+    final selectedDayTxs = vm.transactionsForDay(calDay);
+    final firstWeekdayOffset =
+        DateTime(vm.selectedYear, vm.selectedMonth, 1).weekday - 1;
+    final todayNow = DateTime.now();
+    final isSelectedCurrentMonth =
+        vm.selectedYear == todayNow.year && vm.selectedMonth == todayNow.month;
 
     final deltaPrev = vm.expenseDeltaVsPrevMonthPercent;
     final sixMonths = vm.lastSixMonthsSummary;
@@ -82,11 +93,50 @@ class StatsTabView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Tháng ${vm.selectedMonth}, ${vm.selectedYear}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: p.textStyle(size: 12, color: p.muted),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          vm.stepMonth(-1);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Icon(
+                            CupertinoIcons.chevron_left,
+                            size: 13,
+                            color: p.muted,
+                          ),
+                        ),
+                      ),
+                      Flexible(
+                        child: Text(
+                          'Tháng ${vm.selectedMonth}, ${vm.selectedYear}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: p.textStyle(
+                            size: 12.5,
+                            weight: FontWeight.w600,
+                            color: p.muted,
+                          ),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          vm.stepMonth(1);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: Icon(
+                            CupertinoIcons.chevron_right,
+                            size: 13,
+                            color: p.muted,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(
@@ -479,7 +529,7 @@ class StatsTabView extends StatelessWidget {
               GridView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                itemCount: dailySpend.length,
+                itemCount: firstWeekdayOffset + dailySpend.length,
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 7,
                   mainAxisSpacing: 6,
@@ -487,9 +537,15 @@ class StatsTabView extends StatelessWidget {
                   childAspectRatio: 1.0,
                 ),
                 itemBuilder: (context, idx) {
-                  final day = idx + 1;
-                  final val = dailySpend[idx];
+                  if (idx < firstWeekdayOffset) {
+                    return const SizedBox.shrink();
+                  }
+                  final dayIdx = idx - firstWeekdayOffset;
+                  final day = dayIdx + 1;
+                  final val = dailySpend[dayIdx];
                   final active = calDay == day;
+                  final isToday =
+                      isSelectedCurrentMonth && todayNow.day == day;
                   final Color dotColor;
                   final double dotAlpha;
                   if (val >= 900000) {
@@ -516,6 +572,12 @@ class StatsTabView extends StatelessWidget {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: active ? p.brand : Colors.transparent,
+                        border: isToday && !active
+                            ? Border.all(
+                                color: p.accent.withValues(alpha: 0.7),
+                                width: 1.5,
+                              )
+                            : null,
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -524,10 +586,12 @@ class StatsTabView extends StatelessWidget {
                             '$day',
                             style: p.textStyle(
                               size: 12.5,
-                              weight: active
+                              weight: (active || isToday)
                                   ? FontWeight.w700
                                   : FontWeight.w500,
-                              color: active ? p.brandFg : p.text,
+                              color: active
+                                  ? p.brandFg
+                                  : (isToday ? p.accent : p.text),
                               tabular: true,
                             ),
                           ),
@@ -560,6 +624,74 @@ class StatsTabView extends StatelessWidget {
                   _legendDot(p, const Color(0xFFFB7185), 'Chi cao'),
                 ],
               ),
+
+              if (selectedDayTxs.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Divider(
+                  height: 1,
+                  color: p.muted.withValues(alpha: 0.14),
+                ),
+                const SizedBox(height: 10),
+                for (final tx in selectedDayTxs.take(5))
+                  InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: onOpenTransactionDetail == null
+                        ? null
+                        : () => onOpenTransactionDetail!(tx),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 2,
+                        vertical: 6,
+                      ),
+                      child: Row(
+                        children: [
+                          BrandSquircleBadge(
+                            logoKey: tx.brandLogo,
+                            colorValue: tx.brandColorValue,
+                            size: 34,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  tx.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: p.textStyle(
+                                    size: 13,
+                                    weight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  '${vm.walletById(tx.walletId)?.name ?? 'Ví'} · ${tx.timeLabel}',
+                                  style: p.textStyle(
+                                    size: 11,
+                                    color: p.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            tx.type == TransactionType.transfer
+                                ? '⇄ ${VnFormat.shortVnd(tx.amount)} ₫'
+                                : '${tx.type == TransactionType.income ? '+' : '−'}${VnFormat.vnd(tx.amount)} ₫',
+                            style: p.textStyle(
+                              size: 13,
+                              weight: FontWeight.w700,
+                              color: tx.type == TransactionType.income
+                                  ? p.pos
+                                  : p.text,
+                              tabular: true,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
@@ -601,62 +733,108 @@ class StatsTabView extends StatelessWidget {
                 )
               else
                 for (final c in cats)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 7,
-                    ),
-                    child: Row(
-                      children: [
-                        MicroRingGauge(
-                          percent: totalCats == 0
-                              ? 0
-                              : ((c.totalAmount / totalCats) * 100).round(),
-                          color: Color(c.colorValue),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                  InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: onOpenCategoryDrilldown == null
+                        ? null
+                        : () {
+                            HapticFeedback.selectionClick();
+                            onOpenCategoryDrilldown!(c);
+                          },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 7,
+                      ),
+                      child: Row(
+                        children: [
+                          MicroRingGauge(
+                            percent: totalCats == 0
+                                ? 0
+                                : ((c.totalAmount / totalCats) * 100).round(),
+                            color: Color(c.colorValue),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        c.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: p.textStyle(
+                                          size: 14,
+                                          weight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                    if (c.deltaPercent != null) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: c.deltaPercent! > 0
+                                              ? p.negSoft
+                                              : p.posSoft,
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          '${c.deltaPercent! > 0 ? '+' : ''}${c.deltaPercent}%',
+                                          style: p.textStyle(
+                                            size: 10.5,
+                                            weight: FontWeight.w700,
+                                            color: c.deltaPercent! > 0
+                                                ? p.neg
+                                                : p.pos,
+                                            tabular: true,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${c.count} giao dịch · Chạm xem chi tiết',
+                                  style: p.textStyle(size: 11.5, color: p.muted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Text(
-                                c.name,
+                                '${VnFormat.vnd(c.totalAmount)} ₫',
                                 style: p.textStyle(
                                   size: 14,
-                                  weight: FontWeight.w600,
+                                  weight: FontWeight.w700,
+                                  tabular: true,
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${c.count} giao dịch',
-                                style: p.textStyle(size: 12, color: p.muted),
+                                'TB ${VnFormat.shortVnd((c.totalAmount / math.max(1, c.count)).round())}',
+                                style: p.textStyle(
+                                  size: 11.5,
+                                  color: p.muted,
+                                  tabular: true,
+                                ),
                               ),
                             ],
                           ),
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(
-                              '${VnFormat.vnd(c.totalAmount)} ₫',
-                              style: p.textStyle(
-                                size: 14,
-                                weight: FontWeight.w700,
-                                tabular: true,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'TB ${VnFormat.shortVnd((c.totalAmount / math.max(1, c.count)).round())}',
-                              style: p.textStyle(
-                                size: 11.5,
-                                color: p.muted,
-                                tabular: true,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
             ],

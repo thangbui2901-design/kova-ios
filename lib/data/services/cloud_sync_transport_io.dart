@@ -11,6 +11,7 @@ CloudSyncTransport createTransport() => IoCloudSyncTransport();
 /// sub-second realtime push on iOS 15+ through iOS 26.
 class IoCloudSyncTransport implements CloudSyncTransport {
   final Set<HttpClient> _activeClients = {};
+  static const int _maxRedirects = 5;
 
   @override
   bool get isSupported => true;
@@ -26,13 +27,71 @@ class IoCloudSyncTransport implements CloudSyncTransport {
     c.close(force: true);
   }
 
+  bool _isRedirectStatus(int statusCode) =>
+      statusCode == 301 ||
+      statusCode == 302 ||
+      statusCode == 303 ||
+      statusCode == 307 ||
+      statusCode == 308;
+
+  Uri? _resolveRedirect(Uri current, HttpClientResponse res) {
+    final loc = res.headers.value(HttpHeaders.locationHeader);
+    if (loc == null || loc.isEmpty) return null;
+    return current.resolve(loc);
+  }
+
+  Future<HttpClientResponse> _sendWithManualRedirects({
+    required HttpClient client,
+    required String method,
+    required Uri initialUri,
+    required Map<String, String> headers,
+    List<int>? bodyBytes,
+    Duration timeout = const Duration(seconds: 12),
+  }) async {
+    var currentUri = initialUri;
+    for (var hop = 0; hop <= _maxRedirects; hop++) {
+      final HttpClientRequest req;
+      if (method == 'PUT') {
+        req = await client.putUrl(currentUri).timeout(timeout);
+      } else {
+        req = await client.getUrl(currentUri).timeout(timeout);
+      }
+      req.followRedirects = false;
+      for (final e in headers.entries) {
+        req.headers.set(e.key, e.value);
+      }
+      if (bodyBytes != null) {
+        req.headers.contentType = ContentType.json;
+        req.add(bodyBytes);
+      }
+      final res = await req.close().timeout(timeout);
+      if (_isRedirectStatus(res.statusCode)) {
+        final nextUri = _resolveRedirect(currentUri, res);
+        await res.drain<void>().timeout(const Duration(seconds: 4));
+        if (nextUri == null) {
+          throw _statusException(res.statusCode, 'Thiếu địa chỉ chuyển hướng.');
+        }
+        currentUri = nextUri;
+        continue;
+      }
+      return res;
+    }
+    throw const CloudSyncHttpException(
+      310,
+      'Quá nhiều chuyển hướng máy chủ Firebase. Hãy kiểm tra lại URL Database.',
+    );
+  }
+
   @override
   Future<Map<String, dynamic>?> getJson(Uri uri) async {
     final client = _newClient();
     try {
-      final req = await client.getUrl(uri).timeout(const Duration(seconds: 12));
-      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      final res = await req.close().timeout(const Duration(seconds: 12));
+      final res = await _sendWithManualRedirects(
+        client: client,
+        method: 'GET',
+        initialUri: uri,
+        headers: const {HttpHeaders.acceptHeader: 'application/json'},
+      );
       final body = await res
           .transform(utf8.decoder)
           .join()
@@ -40,6 +99,12 @@ class IoCloudSyncTransport implements CloudSyncTransport {
       _checkStatus(res.statusCode, body);
       final trimmed = body.trim();
       if (trimmed.isEmpty || trimmed == 'null') return null;
+      if (trimmed.startsWith('<')) {
+        throw const CloudSyncHttpException(
+          400,
+          'URL trả về trang web thay vì dữ liệu Firebase. Hãy copy đúng link dạng https://...-default-rtdb.asia-southeast1.firebasedatabase.app trong tab Data.',
+        );
+      }
       final decoded = jsonDecode(trimmed);
       if (decoded is Map<String, dynamic>) return decoded;
       return null;
@@ -52,10 +117,14 @@ class IoCloudSyncTransport implements CloudSyncTransport {
   Future<void> putJson(Uri uri, Map<String, dynamic> body) async {
     final client = _newClient();
     try {
-      final req = await client.putUrl(uri).timeout(const Duration(seconds: 12));
-      req.headers.contentType = ContentType.json;
-      req.add(utf8.encode(jsonEncode(body)));
-      final res = await req.close().timeout(const Duration(seconds: 12));
+      final encoded = utf8.encode(jsonEncode(body));
+      final res = await _sendWithManualRedirects(
+        client: client,
+        method: 'PUT',
+        initialUri: uri,
+        headers: const {HttpHeaders.acceptHeader: 'application/json'},
+        bodyBytes: encoded,
+      );
       final resBody = await res
           .transform(utf8.decoder)
           .join()
@@ -76,14 +145,18 @@ class IoCloudSyncTransport implements CloudSyncTransport {
     Future<void> startStream() async {
       client = _newClient(timeout: const Duration(seconds: 15));
       try {
-        final req = await client!.getUrl(uri).timeout(
-          const Duration(seconds: 15),
+        // Explicit redirect loop preserves `Accept: text/event-stream` across
+        // Firebase Singapore (asia-southeast1) 307 shard redirects!
+        final res = await _sendWithManualRedirects(
+          client: client!,
+          method: 'GET',
+          initialUri: uri,
+          headers: const {
+            HttpHeaders.acceptHeader: 'text/event-stream',
+            HttpHeaders.cacheControlHeader: 'no-cache',
+          },
+          timeout: const Duration(seconds: 15),
         );
-        req.headers.set(HttpHeaders.acceptHeader, 'text/event-stream');
-        req.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
-        req.followRedirects = true;
-
-        final res = await req.close().timeout(const Duration(seconds: 15));
         if (res.statusCode < 200 || res.statusCode >= 300) {
           final errBody = await res.transform(utf8.decoder).join();
           throw _statusException(res.statusCode, errBody);
@@ -158,13 +231,13 @@ class IoCloudSyncTransport implements CloudSyncTransport {
     if (statusCode == 401 || statusCode == 403) {
       return const CloudSyncHttpException(
         403,
-        'Firebase chặn quyền truy cập (403). Hãy kiểm tra lại Rules trong Firebase Realtime Database.',
+        'Firebase chặn quyền truy cập (403). Hãy kiểm tra lại Rules trong Firebase Realtime Database và nhớ bấm Publish.',
       );
     }
     if (statusCode == 404) {
       return const CloudSyncHttpException(
         404,
-        'Không tìm thấy URL Firebase Realtime Database (404). Hãy kiểm tra lại đường dẫn.',
+        'Không tìm thấy URL Firebase Realtime Database (404). Hãy copy đúng link trong tab Data của Realtime Database.',
       );
     }
     return CloudSyncHttpException(

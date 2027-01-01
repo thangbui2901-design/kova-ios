@@ -65,11 +65,50 @@ class PlanTabView extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    'Kế hoạch tháng ${vm.selectedMonth}, ${vm.selectedYear}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: p.textStyle(size: 12, color: p.muted),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          vm.stepMonth(-1);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: Icon(
+                            CupertinoIcons.chevron_left,
+                            size: 13,
+                            color: p.muted,
+                          ),
+                        ),
+                      ),
+                      Flexible(
+                        child: Text(
+                          'Tháng ${vm.selectedMonth}, ${vm.selectedYear}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: p.textStyle(
+                            size: 12.5,
+                            weight: FontWeight.w600,
+                            color: p.muted,
+                          ),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          vm.stepMonth(1);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 6),
+                          child: Icon(
+                            CupertinoIcons.chevron_right,
+                            size: 13,
+                            color: p.muted,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 2),
                   Text(

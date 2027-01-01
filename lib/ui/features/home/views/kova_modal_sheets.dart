@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../domain/models/finance_models.dart';
+import '../../../../domain/use_cases/bank_sms_parser.dart';
 import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
@@ -2137,6 +2138,7 @@ class AddRecurringBillSheet extends StatefulWidget {
     String? walletId,
     String walletBadge,
     int remindDaysBefore,
+    bool autoPay,
   )
   onCreate;
   final VoidCallback onClose;
@@ -2151,6 +2153,7 @@ class _AddRecurringBillSheetState extends State<AddRecurringBillSheet> {
   final _dueDayCtrl = TextEditingController(text: '5');
   String? _selectedWalletId;
   int _remindDays = 2;
+  bool _autoPay = false;
 
   static const _quickServices = [
     ('iCloud+ 200GB', 69000),
@@ -2320,6 +2323,38 @@ class _AddRecurringBillSheetState extends State<AddRecurringBillSheet> {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: p.cardSub,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tự động ghi khi đến ngày',
+                        style: p.textStyle(size: 13, weight: FontWeight.w600),
+                      ),
+                      Text(
+                        'Tự trừ ví & tạo giao dịch khi tới kỳ hạn',
+                        style: p.textStyle(size: 11.5, color: p.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                CupertinoSwitch(
+                  value: _autoPay,
+                  activeTrackColor: p.accent,
+                  onChanged: (v) => setState(() => _autoPay = v),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 16),
           GestureDetector(
             onTap: () {
@@ -2341,6 +2376,7 @@ class _AddRecurringBillSheetState extends State<AddRecurringBillSheet> {
                 w?.id,
                 w?.name ?? 'Ví',
                 _remindDays,
+                _autoPay,
               );
               widget.onClose();
             },
@@ -3431,4 +3467,916 @@ Widget _inputBox(
       ),
     ),
   );
+}
+
+/// 1-Tap Quick Template Creator Sheet (Cà phê 35k, Cơm trưa 45k, Đổ xăng 70k...)
+class CreateQuickTemplateSheet extends StatefulWidget {
+  const CreateQuickTemplateSheet({
+    super.key,
+    required this.viewModel,
+    required this.onClose,
+  });
+
+  final KovaViewModel viewModel;
+  final VoidCallback onClose;
+
+  @override
+  State<CreateQuickTemplateSheet> createState() =>
+      _CreateQuickTemplateSheetState();
+}
+
+class _CreateQuickTemplateSheetState extends State<CreateQuickTemplateSheet> {
+  final _titleCtrl = TextEditingController();
+  final _amtCtrl = TextEditingController();
+  TransactionType _type = TransactionType.expense;
+  String _categoryKey = CategoryId.food.name;
+  String? _walletId;
+
+  static const _presets = [
+    ('Cà phê sáng', 35000, CategoryId.food),
+    ('Cơm trưa', 45000, CategoryId.food),
+    ('Đổ xăng', 70000, CategoryId.transport),
+    ('Gửi xe', 5000, CategoryId.transport),
+    ('Trà sữa', 45000, CategoryId.food),
+    ('Ăn sáng', 30000, CategoryId.food),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _walletId = widget.viewModel.wallets.firstOrNull?.id;
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _amtCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = KovaThemeScope.of(context);
+    final vm = widget.viewModel;
+    final cats = _type == TransactionType.income
+        ? vm.incomeCategories
+        : vm.expenseCategories;
+    if (!cats.any((c) => c.key == _categoryKey) && cats.isNotEmpty) {
+      _categoryKey = cats.first.key;
+    }
+
+    return _BaseBottomSheet(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Tạo mẫu ghi nhanh 1 chạm',
+                style: p.textStyle(size: 18, weight: FontWeight.w700),
+              ),
+              _closeCircle(p, widget.onClose),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Chọn nhanh gợi ý hoặc tự điền:',
+            style: p.textStyle(size: 12, color: p.muted),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 7,
+            runSpacing: 7,
+            children: _presets.map((pr) {
+              return GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() {
+                    _type = TransactionType.expense;
+                    _titleCtrl.text = pr.$1;
+                    _amtCtrl.text = '${pr.$2}';
+                    _categoryKey = pr.$3.name;
+                  });
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.cardSub,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${pr.$1} · ${VnFormat.shortVnd(pr.$2)}',
+                    style: p.textStyle(size: 12, weight: FontWeight.w600),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: p.cardSub,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _segChoice(
+                    p,
+                    'Chi tiêu',
+                    _type == TransactionType.expense,
+                    () => setState(() {
+                      _type = TransactionType.expense;
+                      _categoryKey = CategoryId.food.name;
+                    }),
+                  ),
+                ),
+                Expanded(
+                  child: _segChoice(
+                    p,
+                    'Thu nhập',
+                    _type == TransactionType.income,
+                    () => setState(() {
+                      _type = TransactionType.income;
+                      _categoryKey = CategoryId.income.name;
+                    }),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          _inputBox(p, _titleCtrl, 'Tên khoản (vd: Cà phê sáng)'),
+          const SizedBox(height: 10),
+          _inputBox(
+            p,
+            _amtCtrl,
+            'Số tiền (VND, vd: 35000)',
+            keyboardType: TextInputType.number,
+          ),
+          const SizedBox(height: 12),
+          Text('Danh mục', style: p.textStyle(size: 12, color: p.muted)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: cats.take(10).map((c) {
+              final on = _categoryKey == c.key;
+              return GestureDetector(
+                onTap: () => setState(() => _categoryKey = c.key),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: on ? p.brand : p.cardSub,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    c.name,
+                    style: p.textStyle(
+                      size: 12,
+                      weight: FontWeight.w600,
+                      color: on ? p.brandFg : p.text,
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          if (vm.wallets.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text('Ví mặc định', style: p.textStyle(size: 12, color: p.muted)),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: vm.wallets.map((w) {
+                final on = _walletId == w.id;
+                return GestureDetector(
+                  onTap: () => setState(() => _walletId = w.id),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: on ? p.brand : p.cardSub,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      w.name,
+                      style: p.textStyle(
+                        size: 12,
+                        weight: FontWeight.w600,
+                        color: on ? p.brandFg : p.text,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+          const SizedBox(height: 16),
+          GestureDetector(
+            onTap: () async {
+              final amt =
+                  int.tryParse(
+                    _amtCtrl.text.replaceAll(RegExp(r'[^0-9]'), ''),
+                  ) ??
+                  0;
+              if (_titleCtrl.text.trim().isEmpty || amt <= 0) {
+                vm.showToast('Hãy nhập tên mẫu và số tiền hợp lệ');
+                return;
+              }
+              final desc = vm.categoryDescriptorForKey(_categoryKey);
+              final catId =
+                  desc.builtIn ??
+                  (_type == TransactionType.income
+                      ? CategoryId.income
+                      : CategoryId.other);
+              await vm.addQuickTemplate(
+                title: _titleCtrl.text.trim(),
+                amount: amt,
+                type: _type,
+                categoryId: catId,
+                customCategoryId: desc.isCustom ? desc.key : null,
+                walletId: _walletId,
+              );
+              if (mounted) widget.onClose();
+            },
+            child: Container(
+              height: 48,
+              decoration: BoxDecoration(
+                color: p.brand,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Center(
+                child: Text(
+                  'Ghim mẫu 1 chạm',
+                  style: p.textStyle(
+                    size: 14,
+                    weight: FontWeight.w600,
+                    color: p.brandFg,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Real-Balance Wallet Reconciliation Sheet
+class ReconcileWalletSheet extends StatefulWidget {
+  const ReconcileWalletSheet({
+    super.key,
+    required this.wallet,
+    required this.onReconcile,
+    required this.onClose,
+  });
+
+  final WalletAccount wallet;
+  final void Function(int actualBalance, bool createAdjustmentTx) onReconcile;
+  final VoidCallback onClose;
+
+  @override
+  State<ReconcileWalletSheet> createState() => _ReconcileWalletSheetState();
+}
+
+class _ReconcileWalletSheetState extends State<ReconcileWalletSheet> {
+  late final TextEditingController _actualCtrl;
+  bool _createAdjustmentTx = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _actualCtrl = TextEditingController(
+      text: widget.wallet.isCreditCard
+          ? '${widget.wallet.creditDebt}'
+          : '${widget.wallet.balance}',
+    );
+  }
+
+  @override
+  void dispose() {
+    _actualCtrl.dispose();
+    super.dispose();
+  }
+
+  int _parseActual() {
+    final raw = _actualCtrl.text.replaceAll(RegExp(r'[^0-9-]'), '');
+    final v = int.tryParse(raw) ?? widget.wallet.balance;
+    return widget.wallet.isCreditCard ? -v.abs() : v;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = KovaThemeScope.of(context);
+    final w = widget.wallet;
+    final actual = _parseActual();
+    final diff = actual - w.balance;
+
+    return _BaseBottomSheet(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Text(
+                  'Đối soát số dư · ${w.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: p.textStyle(size: 18, weight: FontWeight.w700),
+                ),
+              ),
+              _closeCircle(p, widget.onClose),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: p.cardSub,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  w.isCreditCard ? 'Dư nợ trên Kova' : 'Số dư trên Kova',
+                  style: p.textStyle(size: 12.5, color: p.muted),
+                ),
+                Text(
+                  '${VnFormat.vnd(w.isCreditCard ? w.creditDebt : w.balance)} ₫',
+                  style: p.textStyle(
+                    size: 15,
+                    weight: FontWeight.w700,
+                    tabular: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            w.isCreditCard
+                ? 'Nhập dư nợ thực tế ngân hàng đang báo (VND)'
+                : 'Nhập số dư thực tế trong ví / app ngân hàng (VND)',
+            style: p.textStyle(size: 12, color: p.muted),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+            decoration: BoxDecoration(
+              color: p.cardSub,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: TextField(
+              controller: _actualCtrl,
+              keyboardType: const TextInputType.numberWithOptions(signed: true),
+              onChanged: (_) => setState(() {}),
+              style: p.textStyle(
+                size: 17,
+                weight: FontWeight.w700,
+                tabular: true,
+              ),
+              decoration: InputDecoration(
+                border: InputBorder.none,
+                hintText: '0',
+                suffixText: '₫',
+                hintStyle: p.textStyle(size: 17, color: p.muted),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: diff == 0
+                  ? p.posSoft
+                  : (diff > 0 ? p.posSoft : p.negSoft),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  diff == 0
+                      ? 'Đã khớp hoàn toàn'
+                      : (diff > 0 ? 'Chênh lệch tăng' : 'Chênh lệch thiếu'),
+                  style: p.textStyle(
+                    size: 12.5,
+                    weight: FontWeight.w600,
+                    color: diff >= 0 ? p.pos : p.neg,
+                  ),
+                ),
+                Text(
+                  diff == 0
+                      ? '0 ₫'
+                      : '${diff > 0 ? '+' : '−'}${VnFormat.vnd(diff.abs())} ₫',
+                  style: p.textStyle(
+                    size: 14,
+                    weight: FontWeight.w700,
+                    color: diff >= 0 ? p.pos : p.neg,
+                    tabular: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: p.cardSub,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Tạo giao dịch "Điều chỉnh số dư"',
+                        style: p.textStyle(size: 13, weight: FontWeight.w600),
+                      ),
+                      Text(
+                        'Giúp lịch sử dòng tiền khớp từng đồng',
+                        style: p.textStyle(size: 11.5, color: p.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                CupertinoSwitch(
+                  value: _createAdjustmentTx,
+                  activeTrackColor: p.accent,
+                  onChanged: (v) => setState(() => _createAdjustmentTx = v),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          GestureDetector(
+            onTap: () {
+              HapticFeedback.mediumImpact();
+              widget.onReconcile(actual, _createAdjustmentTx);
+              widget.onClose();
+            },
+            child: Container(
+              height: 48,
+              decoration: BoxDecoration(
+                color: p.brand,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Center(
+                child: Text(
+                  'Cập nhật số dư thực tế',
+                  style: p.textStyle(
+                    size: 14,
+                    weight: FontWeight.w600,
+                    color: p.brandFg,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Multi-Line / Batch Bank SMS Import Sheet
+class BatchSmsImportSheet extends StatefulWidget {
+  const BatchSmsImportSheet({
+    super.key,
+    required this.viewModel,
+    required this.onClose,
+    this.initialRawText,
+  });
+
+  final KovaViewModel viewModel;
+  final VoidCallback onClose;
+  final String? initialRawText;
+
+  @override
+  State<BatchSmsImportSheet> createState() => _BatchSmsImportSheetState();
+}
+
+class _BatchSmsImportSheetState extends State<BatchSmsImportSheet> {
+  final _rawCtrl = TextEditingController();
+  List<DetectedBankSms> _parsed = const [];
+  final Set<int> _selectedIndices = {};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialRawText != null &&
+        widget.initialRawText!.trim().isNotEmpty) {
+      _rawCtrl.text = widget.initialRawText!;
+      _parseNow(widget.initialRawText!);
+    }
+  }
+
+  @override
+  void dispose() {
+    _rawCtrl.dispose();
+    super.dispose();
+  }
+
+  void _parseNow(String raw) {
+    final items = widget.viewModel.bankSmsParser.parseMultiple(
+      raw,
+      availableWallets: widget.viewModel.wallets,
+    );
+    setState(() {
+      _parsed = items;
+      _selectedIndices
+        ..clear()
+        ..addAll(List.generate(items.length, (i) => i));
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = KovaThemeScope.of(context);
+    final vm = widget.viewModel;
+    final selectedCount = _selectedIndices.length;
+
+    return _BaseBottomSheet(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                'Nhập nhiều tin nhắn ngân hàng',
+                style: p.textStyle(size: 18, weight: FontWeight.w700),
+              ),
+              _closeCircle(p, widget.onClose),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Dán nhiều tin nhắn biến động số dư (VCB, MB, Techcombank, ACB, MoMo...) mỗi dòng 1 tin — Kova tự tách và ghi hàng loạt 100% offline.',
+            style: p.textStyle(size: 12, color: p.muted, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: p.cardSub,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: TextField(
+              controller: _rawCtrl,
+              maxLines: 5,
+              minLines: 3,
+              onChanged: _parseNow,
+              style: p.textStyle(size: 12.5),
+              decoration: InputDecoration(
+                border: InputBorder.none,
+                hintText:
+                    'VD:\nSD TK VCB -55,000 VND. ND: Highlands Coffee\nMB Bank -120,000 VND tai GrabCar...',
+                hintStyle: p.textStyle(size: 12, color: p.muted),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: GestureDetector(
+              onTap: () async {
+                HapticFeedback.selectionClick();
+                final clip = await Clipboard.getData(Clipboard.kTextPlain);
+                final t = clip?.text ?? '';
+                if (t.trim().isEmpty) {
+                  vm.showToast('Clipboard đang trống');
+                  return;
+                }
+                _rawCtrl.text = t;
+                _parseNow(t);
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: p.accentSoft,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  'Dán từ Clipboard',
+                  style: p.textStyle(
+                    size: 12,
+                    weight: FontWeight.w700,
+                    color: p.accent,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_parsed.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              'Phát hiện ${_parsed.length} giao dịch:',
+              style: p.textStyle(size: 12.5, weight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: p.cardSub,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Column(
+                children: [
+                  for (var i = 0; i < _parsed.length; i++) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: 14,
+                        endIndent: 14,
+                        color: p.muted.withValues(alpha: 0.14),
+                      ),
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() {
+                          if (!_selectedIndices.remove(i)) {
+                            _selectedIndices.add(i);
+                          }
+                        });
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              _selectedIndices.contains(i)
+                                  ? CupertinoIcons.checkmark_circle_fill
+                                  : CupertinoIcons.circle,
+                              size: 20,
+                              color: _selectedIndices.contains(i)
+                                  ? p.accent
+                                  : p.muted,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _parsed[i].title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: p.textStyle(
+                                      size: 13.5,
+                                      weight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${_parsed[i].bankName} · ${_parsed[i].categoryId.displayName}',
+                                    style: p.textStyle(
+                                      size: 11.5,
+                                      color: p.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              '${_parsed[i].type == TransactionType.income ? '+' : '−'}${VnFormat.vnd(_parsed[i].amount)} ₫',
+                              style: p.textStyle(
+                                size: 13.5,
+                                weight: FontWeight.w700,
+                                color: _parsed[i].type == TransactionType.income
+                                    ? p.pos
+                                    : p.text,
+                                tabular: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          GestureDetector(
+            onTap: selectedCount == 0
+                ? null
+                : () async {
+                    HapticFeedback.mediumImpact();
+                    final chosen = [
+                      for (var i = 0; i < _parsed.length; i++)
+                        if (_selectedIndices.contains(i)) _parsed[i],
+                    ];
+                    await vm.logBatchBankSms(chosen);
+                    if (mounted) widget.onClose();
+                  },
+            child: Container(
+              height: 48,
+              decoration: BoxDecoration(
+                color: p.brand.withValues(alpha: selectedCount > 0 ? 1.0 : 0.4),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Center(
+                child: Text(
+                  selectedCount > 0
+                      ? 'Ghi tất cả ($selectedCount giao dịch)'
+                      : 'Dán tin nhắn để tự tách',
+                  style: p.textStyle(
+                    size: 14,
+                    weight: FontWeight.w600,
+                    color: p.brandFg,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Category / Day Transaction Drill-Down Sheet (tapped directly from Stats charts!)
+class CategoryDrilldownSheet extends StatelessWidget {
+  const CategoryDrilldownSheet({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.accentColor,
+    required this.transactions,
+    required this.viewModel,
+    required this.onSelectTransaction,
+    required this.onClose,
+  });
+
+  final String title;
+  final String subtitle;
+  final Color accentColor;
+  final List<FinanceTransaction> transactions;
+  final KovaViewModel viewModel;
+  final ValueChanged<FinanceTransaction> onSelectTransaction;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = KovaThemeScope.of(context);
+    final total = transactions.fold<int>(0, (s, t) => s + t.amount);
+    return _BaseBottomSheet(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: accentColor,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: p.textStyle(size: 18, weight: FontWeight.w700),
+                    ),
+                    Text(
+                      '$subtitle · ${transactions.length} giao dịch · ${VnFormat.vnd(total)} ₫',
+                      style: p.textStyle(
+                        size: 12,
+                        color: p.muted,
+                        tabular: true,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              _closeCircle(p, onClose),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (transactions.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 20),
+              child: Center(
+                child: Text(
+                  'Không có giao dịch nào.',
+                  style: p.textStyle(size: 13, color: p.muted),
+                ),
+              ),
+            )
+          else
+            Container(
+              decoration: BoxDecoration(
+                color: p.cardSub,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Column(
+                children: [
+                  for (var i = 0; i < transactions.length; i++) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: 62,
+                        endIndent: 14,
+                        color: p.muted.withValues(alpha: 0.12),
+                      ),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () => onSelectTransaction(transactions[i]),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Row(
+                          children: [
+                            BrandSquircleBadge(
+                              logoKey: transactions[i].brandLogo,
+                              colorValue: transactions[i].brandColorValue,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    transactions[i].title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: p.textStyle(
+                                      size: 14,
+                                      weight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${viewModel.walletById(transactions[i].walletId)?.name ?? 'Ví'} · ${transactions[i].dayLabel} ${transactions[i].timeLabel}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: p.textStyle(
+                                      size: 11.5,
+                                      color: p.muted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              '${transactions[i].type == TransactionType.income ? '+' : '−'}${VnFormat.vnd(transactions[i].amount)} ₫',
+                              style: p.textStyle(
+                                size: 13.5,
+                                weight: FontWeight.w700,
+                                color:
+                                    transactions[i].type ==
+                                        TransactionType.income
+                                    ? p.pos
+                                    : p.text,
+                                tabular: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

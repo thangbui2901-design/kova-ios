@@ -52,45 +52,104 @@ class KovaPalette {
   static KovaPalette resolve({
     required bool isDark,
     required AccentPreset accent,
+    ThemeModePreset? themePreset,
   }) {
+    final resolvedPreset =
+        themePreset ?? (isDark ? ThemeModePreset.dark : ThemeModePreset.light);
+    final effectiveDark = resolvedPreset.isDark;
+    final isOled = resolvedPreset == ThemeModePreset.oled;
+
     late final Color accentColor;
     late final Color accentSoftColor;
     late final Color glowColor;
 
     switch (accent) {
       case AccentPreset.emerald:
-        accentColor = isDark
+        accentColor = effectiveDark
             ? const Color(0xFF34D399)
             : const Color(0xFF059669);
-        accentSoftColor = isDark
+        accentSoftColor = effectiveDark
             ? const Color(0x2934D399)
-            : const Color(0x1F059669);
-        glowColor = isDark
-            ? const Color(0x3810B981)
-            : const Color(0x2610B981);
+            : const Color(0x1C059669);
+        glowColor = isOled
+            ? const Color(0x2210B981)
+            : (effectiveDark
+                  ? const Color(0x3810B981)
+                  : const Color(0x1E10B981));
       case AccentPreset.cobalt:
-        accentColor = isDark
+        accentColor = effectiveDark
             ? const Color(0xFF60A5FA)
             : const Color(0xFF2563EB);
-        accentSoftColor = isDark
+        accentSoftColor = effectiveDark
             ? const Color(0x2660A5FA)
-            : const Color(0x1C2563EB);
-        glowColor = isDark
-            ? const Color(0x333B82F6)
-            : const Color(0x212563EB);
+            : const Color(0x1A2563EB);
+        glowColor = isOled
+            ? const Color(0x203B82F6)
+            : (effectiveDark
+                  ? const Color(0x333B82F6)
+                  : const Color(0x1C2563EB));
+      case AccentPreset.champagne:
+        accentColor = effectiveDark
+            ? const Color(0xFFE5C07B)
+            : const Color(0xFFB47B1D);
+        accentSoftColor = effectiveDark
+            ? const Color(0x29E5C07B)
+            : const Color(0x1CB47B1D);
+        glowColor = isOled
+            ? const Color(0x22D4A853)
+            : (effectiveDark
+                  ? const Color(0x33D4A853)
+                  : const Color(0x1CD4A853));
+      case AccentPreset.indigo:
+        accentColor = effectiveDark
+            ? const Color(0xFFA5B4FC)
+            : const Color(0xFF4F46E5);
+        accentSoftColor = effectiveDark
+            ? const Color(0x29A5B4FC)
+            : const Color(0x1A4F46E5);
+        glowColor = isOled
+            ? const Color(0x226366F1)
+            : (effectiveDark
+                  ? const Color(0x336366F1)
+                  : const Color(0x1C4F46E5));
       case AccentPreset.mono:
-        accentColor = isDark
+        accentColor = effectiveDark
             ? const Color(0xFFF8FAFC)
             : const Color(0xFF0F172A);
-        accentSoftColor = isDark
+        accentSoftColor = effectiveDark
             ? const Color(0x21F8FAFC)
-            : const Color(0x170F172A);
-        glowColor = isDark
+            : const Color(0x150F172A);
+        glowColor = effectiveDark
             ? const Color(0x14FFFFFF)
-            : const Color(0x120F172A);
+            : const Color(0x100F172A);
     }
 
-    if (isDark) {
+    if (isOled) {
+      return KovaPalette(
+        isDark: true,
+        accentPreset: accent,
+        bg: const Color(0xFF000000),
+        bgGlowColor: glowColor,
+        card: const Color(0xFF0D1017),
+        cardSub: const Color(0xFF171C27),
+        text: const Color(0xFFF8FAFC),
+        muted: const Color(0xFF8B95A9),
+        brand: const Color(0xFFF8FAFC),
+        brandFg: const Color(0xFF000000),
+        accent: accentColor,
+        accentSoft: accentSoftColor,
+        pos: const Color(0xFF34D399),
+        posSoft: const Color(0x2634D399),
+        neg: const Color(0xFFFB7185),
+        negSoft: const Color(0x26FB7185),
+        dockBg: const Color(0xB80E121B),
+        dockSlider: const Color(0x24FFFFFF),
+        splashBg: const Color(0xFF000000),
+        splashGlassBg: const Color(0xB0000000),
+      );
+    }
+
+    if (effectiveDark) {
       return KovaPalette(
         isDark: true,
         accentPreset: accent,
@@ -115,27 +174,28 @@ class KovaPalette {
       );
     }
 
+    // Refined Apple-Wallet Light Mode with crisp text hierarchy & soft depth
     return KovaPalette(
       isDark: false,
       accentPreset: accent,
-      bg: const Color(0xFFF1F3F8),
+      bg: const Color(0xFFF3F5FA),
       bgGlowColor: glowColor,
       card: const Color(0xFFFFFFFF),
-      cardSub: const Color(0xFFF0F3F8),
-      text: const Color(0xFF0C1222),
-      muted: const Color(0xFF64748B),
-      brand: const Color(0xFF0F172A),
+      cardSub: const Color(0xFFEEF2F8),
+      text: const Color(0xFF0B1220),
+      muted: const Color(0xFF5B677C),
+      brand: const Color(0xFF0B1220),
       brandFg: const Color(0xFFFFFFFF),
       accent: accentColor,
       accentSoft: accentSoftColor,
       pos: const Color(0xFF059669),
-      posSoft: const Color(0x1C059669),
+      posSoft: const Color(0x1A059669),
       neg: const Color(0xFFE11D48),
-      negSoft: const Color(0x1CE11D48),
-      dockBg: const Color(0xAEFFFFFF),
-      dockSlider: const Color(0x140F172A),
+      negSoft: const Color(0x1AE11D48),
+      dockBg: const Color(0xCCFFFFFF),
+      dockSlider: const Color(0x140B1220),
       splashBg: const Color(0xFFFCF9F0),
-      splashGlassBg: const Color(0x90FCF9F0),
+      splashGlassBg: const Color(0x96FCF9F0),
     );
   }
 

@@ -26,6 +26,9 @@ class HomeTabView extends StatefulWidget {
     required this.onOpenSmsInAddSheet,
     required this.onOpenTransactionDetail,
     required this.onOpenTransactionContext,
+    this.onOpenCreateTemplate,
+    this.onOpenBatchSms,
+    this.onOpenPayCreditCard,
   });
 
   final KovaViewModel viewModel;
@@ -45,6 +48,9 @@ class HomeTabView extends StatefulWidget {
   final ValueChanged<DetectedBankSms> onOpenSmsInAddSheet;
   final ValueChanged<FinanceTransaction> onOpenTransactionDetail;
   final ValueChanged<FinanceTransaction> onOpenTransactionContext;
+  final VoidCallback? onOpenCreateTemplate;
+  final VoidCallback? onOpenBatchSms;
+  final ValueChanged<WalletAccount>? onOpenPayCreditCard;
 
   @override
   State<HomeTabView> createState() => _HomeTabViewState();
@@ -72,7 +78,10 @@ class _HomeTabViewState extends State<HomeTabView> {
         .firstOrNull;
     final filtered = vm.filteredTransactions;
     final alerts = vm.budgetAlerts;
+    final upcomingDue = vm.upcomingDueItems;
     final sms = vm.detectedClipboardSms;
+    final screenSize = MediaQuery.sizeOf(context);
+    final isCompact = screenSize.height < 700 || screenSize.width < 380;
     final ownerInitial = vm.settings.ownerName.trim().isNotEmpty
         ? vm.settings.ownerName.trim()[0].toUpperCase()
         : 'K';
@@ -82,30 +91,35 @@ class _HomeTabViewState extends State<HomeTabView> {
       grouped.putIfAbsent(tx.dayLabel, () => []).add(tx);
     }
 
-    return ListView(
-      controller: widget.scrollController,
-      physics: const BouncingScrollPhysics(
-        parent: AlwaysScrollableScrollPhysics(),
-      ),
-      padding: EdgeInsets.fromLTRB(
-        20,
-        MediaQuery.paddingOf(context).top + 12,
-        20,
-        120,
-      ),
-      children: [
-        // Top Header Bar with crisp Gear Settings icon
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  widget.onOpenMonthPicker();
-                },
+    return RefreshIndicator.adaptive(
+      color: p.accent,
+      onRefresh: () async {
+        HapticFeedback.lightImpact();
+        String? clipText;
+        try {
+          clipText = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+        } catch (_) {}
+        await vm.refreshHome(clipboardText: clipText);
+      },
+      child: ListView(
+        controller: widget.scrollController,
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
+        ),
+        padding: EdgeInsets.fromLTRB(
+          isCompact ? 16 : 20,
+          MediaQuery.paddingOf(context).top + 12,
+          isCompact ? 16 : 20,
+          120,
+        ),
+        children: [
+          // Top Header Bar with Quick Month Stepper (< Tháng M >) + Gear Settings
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
                 child: Container(
-                  padding: const EdgeInsets.fromLTRB(6, 6, 10, 6),
+                  padding: const EdgeInsets.fromLTRB(5, 5, 6, 5),
                   decoration: BoxDecoration(
                     color: p.card,
                     borderRadius: BorderRadius.circular(999),
@@ -114,66 +128,111 @@ class _HomeTabViewState extends State<HomeTabView> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 24,
-                        height: 24,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: p.accent,
-                        ),
-                        child: Center(
-                          child: Text(
-                            ownerInitial,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 7),
-                      Flexible(
-                        child: Text(
-                          'Tháng ${vm.selectedMonth}, ${vm.selectedYear}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: p.textStyle(
-                            size: 12.5,
-                            weight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 3),
-                      Icon(
-                        CupertinoIcons.chevron_down,
-                        size: 13,
-                        color: p.muted,
-                      ),
-                      if (vm.syncConfig.enabled) ...[
-                        const SizedBox(width: 5),
-                        Container(
-                          width: 7,
-                          height: 7,
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          vm.stepMonth(-1);
+                        },
+                        child: Container(
+                          width: 24,
+                          height: 24,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: switch (vm.syncStatus.state) {
-                              CloudSyncState.connected => p.pos,
-                              CloudSyncState.connecting ||
-                              CloudSyncState.syncing =>
-                                const Color(0xFF0EA5E9),
-                              CloudSyncState.offline => const Color(0xFFF59E0B),
-                              CloudSyncState.error => p.neg,
-                              CloudSyncState.disabled => p.muted,
-                            },
+                            color: p.cardSub,
+                          ),
+                          child: Icon(
+                            CupertinoIcons.chevron_left,
+                            size: 12,
+                            color: p.muted,
                           ),
                         ),
-                      ],
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          widget.onOpenMonthPicker();
+                        },
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 20,
+                              height: 20,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: p.accent,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  ownerInitial,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Th${vm.selectedMonth}/${vm.selectedYear}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: p.textStyle(
+                                size: 12.5,
+                                weight: FontWeight.w600,
+                                tabular: true,
+                              ),
+                            ),
+                            if (vm.syncConfig.enabled) ...[
+                              const SizedBox(width: 5),
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: switch (vm.syncStatus.state) {
+                                    CloudSyncState.connected => p.pos,
+                                    CloudSyncState.connecting ||
+                                    CloudSyncState.syncing =>
+                                      const Color(0xFF0EA5E9),
+                                    CloudSyncState.offline =>
+                                      const Color(0xFFF59E0B),
+                                    CloudSyncState.error => p.neg,
+                                    CloudSyncState.disabled => p.muted,
+                                  },
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          vm.stepMonth(1);
+                        },
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: p.cardSub,
+                          ),
+                          child: Icon(
+                            CupertinoIcons.chevron_right,
+                            size: 12,
+                            color: p.muted,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
               ),
-            ),
             const SizedBox(width: 8),
             Row(
               mainAxisSize: MainAxisSize.min,
@@ -358,7 +417,7 @@ class _HomeTabViewState extends State<HomeTabView> {
             ),
           ],
         ] else ...[
-          // Open Flagship Balance Hero
+          // Open Flagship Balance Hero (tap balance directly to toggle Privacy Blur!)
           Column(
             children: [
               Text(
@@ -370,21 +429,31 @@ class _HomeTabViewState extends State<HomeTabView> {
                 ),
               ),
               const SizedBox(height: 6),
-              PrivacyBlurMorph(
-                isPrivate: vm.isPrivate,
-                child: RollingVndText(
-                  amount: vm.totalBalance,
-                  style: p.textStyle(
-                    size: 40,
-                    weight: FontWeight.w700,
-                    letterSpacing: -1.1,
-                    height: 1.05,
-                    tabular: true,
-                  ),
-                  suffixStyle: p.textStyle(
-                    size: 22,
-                    weight: FontWeight.w500,
-                    color: p.muted,
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  vm.togglePrivate();
+                },
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: PrivacyBlurMorph(
+                    isPrivate: vm.isPrivate,
+                    child: RollingVndText(
+                      amount: vm.totalBalance,
+                      style: p.textStyle(
+                        size: isCompact ? 34 : 40,
+                        weight: FontWeight.w700,
+                        letterSpacing: -1.1,
+                        height: 1.05,
+                        tabular: true,
+                      ),
+                      suffixStyle: p.textStyle(
+                        size: isCompact ? 18 : 22,
+                        weight: FontWeight.w500,
+                        color: p.muted,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -522,8 +591,241 @@ class _HomeTabViewState extends State<HomeTabView> {
                   ),
                 ],
               ),
+
+              const SizedBox(height: 16),
+
+              // 1-Tap Pinned Quick Templates Strip + Batch SMS Shortcut
+              SizedBox(
+                height: 36,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  children: [
+                    for (final tpl in vm.quickTemplates) ...[
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.mediumImpact();
+                          vm.executeQuickTemplate(tpl.id);
+                        },
+                        onLongPress: () {
+                          HapticFeedback.lightImpact();
+                          vm.deleteQuickTemplate(tpl.id);
+                        },
+                        child: Container(
+                          margin: const EdgeInsets.only(right: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: p.card,
+                            borderRadius: BorderRadius.circular(999),
+                            boxShadow: p.elevBtn,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Color(tpl.brandColorValue),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                '${tpl.title} · ${VnFormat.shortVnd(tpl.amount)}',
+                                style: p.textStyle(
+                                  size: 12,
+                                  weight: FontWeight.w600,
+                                  tabular: true,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (widget.onOpenCreateTemplate != null)
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          widget.onOpenCreateTemplate!();
+                        },
+                        child: Container(
+                          margin: const EdgeInsets.only(right: 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: p.accentSoft,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                CupertinoIcons.pin_fill,
+                                size: 12,
+                                color: p.accent,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                vm.quickTemplates.isEmpty
+                                    ? '+ Ghim mẫu 1 chạm'
+                                    : '+ Mẫu',
+                                style: p.textStyle(
+                                  size: 12,
+                                  weight: FontWeight.w700,
+                                  color: p.accent,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (widget.onOpenBatchSms != null)
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          widget.onOpenBatchSms!();
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: p.card,
+                            borderRadius: BorderRadius.circular(999),
+                            boxShadow: p.elevBtn,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                CupertinoIcons.doc_on_clipboard,
+                                size: 12,
+                                color: p.muted,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                'Nhập nhiều SMS',
+                                style: p.textStyle(
+                                  size: 12,
+                                  weight: FontWeight.w600,
+                                  color: p.muted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ],
           ),
+
+          // Upcoming Due Bills & Credit Cards Reminder Strip (next 3 days)
+          if (upcomingDue.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            KovaSurfaceCard(
+              radius: 22,
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        CupertinoIcons.bell_fill,
+                        size: 13.5,
+                        color: const Color(0xFFF59E0B),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Sắp đến hạn (${upcomingDue.length})',
+                        style: p.textStyle(
+                          size: 12.5,
+                          weight: FontWeight.w700,
+                          color: const Color(0xFFF59E0B),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  for (var i = 0; i < upcomingDue.length; i++) ...[
+                    if (i > 0) const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        BrandSquircleBadge(
+                          logoKey: upcomingDue[i].brandLogo,
+                          colorValue: upcomingDue[i].colorValue,
+                          size: 36,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                upcomingDue[i].title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: p.textStyle(
+                                  size: 13.5,
+                                  weight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                '${upcomingDue[i].subtitle} · ${VnFormat.shortVnd(upcomingDue[i].amount)} ₫',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: p.textStyle(
+                                  size: 11.5,
+                                  color: p.muted,
+                                  tabular: true,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: () {
+                            HapticFeedback.mediumImpact();
+                            final due = upcomingDue[i];
+                            if (due.isCreditCard &&
+                                due.creditWalletId != null) {
+                              final w = vm.walletById(due.creditWalletId!);
+                              if (w != null &&
+                                  widget.onOpenPayCreditCard != null) {
+                                widget.onOpenPayCreditCard!(w);
+                              }
+                            } else if (due.billId != null) {
+                              vm.payRecurringBill(due.billId!);
+                            }
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.accentSoft,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              'Trả ngay',
+                              style: p.textStyle(
+                                size: 11.5,
+                                weight: FontWeight.w700,
+                                color: p.accent,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
 
           const SizedBox(height: 24),
 
@@ -866,56 +1168,129 @@ class _HomeTabViewState extends State<HomeTabView> {
           ),
           const SizedBox(height: 10),
           if (vm.wallets.isEmpty)
-            GestureDetector(
-              onTap: widget.onOpenAddWallet,
-              child: KovaSurfaceCard(
-                radius: 22,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 16,
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: p.accentSoft,
-                        borderRadius: BorderRadius.circular(14),
+            KovaSurfaceCard(
+              radius: 22,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Tạo ví đầu tiên trong 1 chạm',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: p.textStyle(
+                            size: 13.5,
+                            weight: FontWeight.w700,
+                          ),
+                        ),
                       ),
-                      child: Icon(
-                        CupertinoIcons.plus,
-                        size: 19,
-                        color: p.accent,
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: widget.onOpenAddWallet,
+                        child: Text(
+                          'Tùy chỉnh ›',
+                          style: p.textStyle(
+                            size: 12,
+                            weight: FontWeight.w600,
+                            color: p.accent,
+                          ),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Thêm ví hoặc thẻ ngân hàng',
-                            style: p.textStyle(
-                              size: 13.5,
-                              weight: FontWeight.w600,
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final preset in const [
+                        (
+                          'Vietcombank',
+                          'Tài khoản chính',
+                          CardNetwork.visa,
+                          0xFF065F46,
+                          [0xFF065F46, 0xFF047857],
+                        ),
+                        (
+                          'MB Bank',
+                          'Tài khoản ngân hàng',
+                          CardNetwork.visa,
+                          0xFF1E3A8A,
+                          [0xFF1D4ED8, 0xFF1E3A8A],
+                        ),
+                        (
+                          'Techcombank',
+                          'Tài khoản ngân hàng',
+                          CardNetwork.mastercard,
+                          0xFFB91C1C,
+                          [0xFFDC2626, 0xFF7F1D1D],
+                        ),
+                        (
+                          'MoMo',
+                          'Ví điện tử',
+                          CardNetwork.ewallet,
+                          0xFFBE185D,
+                          [0xFFD82D8B, 0xFF831843],
+                        ),
+                        (
+                          'Tiền mặt',
+                          'Ví cá nhân',
+                          CardNetwork.ewallet,
+                          0xFFD97706,
+                          [0xFFD97706, 0xFF92400E],
+                        ),
+                      ])
+                        GestureDetector(
+                          onTap: () {
+                            HapticFeedback.mediumImpact();
+                            vm.addWallet(
+                              name: preset.$1,
+                              label: preset.$2,
+                              initialBalance: 0,
+                              network: preset.$3,
+                              colorValue: preset.$4,
+                              gradientColors: preset.$5,
+                            );
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 11,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.cardSub,
+                              borderRadius: BorderRadius.circular(13),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: Color(preset.$4),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '+ ${preset.$1}',
+                                  style: p.textStyle(
+                                    size: 12,
+                                    weight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Vietcombank, MoMo, Techcombank, Tiền mặt...',
-                            style: p.textStyle(size: 12, color: p.muted),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      CupertinoIcons.chevron_right,
-                      size: 15,
-                      color: p.muted,
-                    ),
-                  ],
-                ),
+                        ),
+                    ],
+                  ),
+                ],
               ),
             )
           else
@@ -1111,7 +1486,8 @@ class _HomeTabViewState extends State<HomeTabView> {
             ),
             const SizedBox(height: 16),
           ],
-      ],
+        ],
+      ),
     );
   }
 }

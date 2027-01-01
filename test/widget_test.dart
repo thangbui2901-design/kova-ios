@@ -6,6 +6,7 @@ import 'package:kova/data/services/local_vault_service.dart';
 import 'package:kova/data/services/secure_crypto_service.dart';
 import 'package:kova/main.dart';
 import 'package:kova/ui/core/state/kova_view_model.dart';
+import 'package:kova/ui/core/widgets/liquid_glass_dock.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -49,19 +50,31 @@ void main() {
 
     expect(vm.isLocked, isFalse);
     expect(find.text('Tổng số dư khả dụng'), findsOneWidget);
-    expect(find.text('Thêm ví hoặc thẻ ngân hàng'), findsOneWidget);
+    expect(find.text('Tạo ví đầu tiên trong 1 chạm'), findsOneWidget);
+
+    Finder dockTab(String label) => find.descendant(
+      of: find.byType(LiquidGlassDock),
+      matching: find.text(label),
+    );
 
     // Navigate across all 4 tabs and verify zero layout overflows on clean empty vault
-    await tester.tap(find.text('Số liệu'));
+    await tester.tap(dockTab('Số liệu'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Lịch chi tiêu'), findsOneWidget);
 
-    await tester.tap(find.text('Thẻ ví'));
+    await tester.tap(dockTab('Thẻ ví'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Chưa có thẻ hoặc ví nào'), findsOneWidget);
 
-    await tester.tap(find.text('Quỹ'));
+    await tester.tap(dockTab('Quỹ'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Quỹ & Hạn mức'), findsOneWidget);
+
+    // Also verify compact 4.7-inch iPhone (iOS 15.8.8) screen has zero overflows
+    tester.view.physicalSize = const Size(375, 667);
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(dockTab('Tổng'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Tổng số dư khả dụng'), findsOneWidget);
   });
 }

@@ -33,10 +33,14 @@ enum _ActiveModalType {
   transfer,
   addWallet,
   editWallet,
+  reconcileWallet,
   addRecurring,
   addDebt,
   debtDetail,
   createCategory,
+  createTemplate,
+  batchSms,
+  categoryDrilldown,
   filter,
   monthlyRecap,
   monthPicker,
@@ -64,8 +68,6 @@ class _KovaAppShellState extends State<KovaAppShell>
   DateTime? _backgroundedAt;
 
   bool _showStickyBalance = false;
-  bool _dockMinimized = false;
-  double _lastScrollOffset = 0;
 
   _ActiveModalType _modal = _ActiveModalType.none;
   TransactionType _addType = TransactionType.expense;
@@ -82,7 +84,10 @@ class _KovaAppShellState extends State<KovaAppShell>
   String? _transferToWalletId;
   int? _transferInitialAmount;
   WalletAccount? _editingWallet;
+  WalletAccount? _reconcilingWallet;
   DebtRecord? _activeDebt;
+  String? _batchSmsInitialText;
+  CategoryStat? _drilldownCategory;
 
   bool _backgroundShieldActive = false;
 
@@ -91,9 +96,6 @@ class _KovaAppShellState extends State<KovaAppShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _homeScroll.addListener(() => _onScroll(_homeScroll, isHome: true));
-    _statsScroll.addListener(() => _onScroll(_statsScroll, isHome: false));
-    _walletsScroll.addListener(() => _onScroll(_walletsScroll, isHome: false));
-    _planScroll.addListener(() => _onScroll(_planScroll, isHome: false));
 
     widget.viewModel.nativeService.attachHandler();
     _intentSub = widget.viewModel.nativeService.intentStream.listen(
@@ -318,24 +320,59 @@ class _KovaAppShellState extends State<KovaAppShell>
     if (!ctrl.hasClients) return;
     final y = ctrl.offset;
     final sticky = isHome && !widget.viewModel.searchOpen && y > 105;
-    var dockMin = _dockMinimized;
-    if (y > _lastScrollOffset + 12 && y > 64) {
-      dockMin = true;
-    } else if (y < _lastScrollOffset - 8 || y <= 30) {
-      dockMin = false;
-    }
-    _lastScrollOffset = y;
 
-    if (sticky != _showStickyBalance || dockMin != _dockMinimized) {
+    if (sticky != _showStickyBalance) {
       setState(() {
         _showStickyBalance = sticky;
-        _dockMinimized = dockMin;
       });
     }
   }
 
   void _closeModal() {
     setState(() => _modal = _ActiveModalType.none);
+  }
+
+  void _scrollTabToTop(int tabIndex) {
+    final ctrl = switch (tabIndex) {
+      0 => _homeScroll,
+      1 => _statsScroll,
+      2 => _walletsScroll,
+      3 => _planScroll,
+      _ => _homeScroll,
+    };
+    if (ctrl.hasClients && ctrl.offset > 0) {
+      ctrl.animateTo(
+        0,
+        duration: const Duration(milliseconds: 360),
+        curve: Curves.easeOutQuart,
+      );
+    }
+  }
+
+  Widget _buildAnimatedTabPane({
+    required bool active,
+    required Widget child,
+  }) {
+    return IgnorePointer(
+      ignoring: !active,
+      child: ExcludeSemantics(
+        excluding: !active,
+        child: TickerMode(
+          enabled: active,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 170),
+            curve: Curves.easeOutQuart,
+            opacity: active ? 1.0 : 0.0,
+            child: AnimatedScale(
+              duration: const Duration(milliseconds: 190),
+              curve: Curves.easeOutQuart,
+              scale: active ? 1.0 : 0.985,
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   void _openAdd({
@@ -414,6 +451,7 @@ class _KovaAppShellState extends State<KovaAppShell>
         final palette = KovaPalette.resolve(
           isDark: vm.settings.isDarkMode,
           accent: vm.settings.accent,
+          themePreset: vm.settings.resolvedThemePreset,
         );
 
         SystemChrome.setSystemUIOverlayStyle(
@@ -513,83 +551,121 @@ class _KovaAppShellState extends State<KovaAppShell>
             child: Stack(
               fit: StackFit.expand,
               children: [
-                IndexedStack(
-                  index: vm.activeTab,
+                // Smooth Cross-Fade + Micro-Scale Tab Container preserving scroll state
+                Stack(
+                  fit: StackFit.expand,
                   children: [
-                    HomeTabView(
-                      viewModel: vm,
-                      scrollController: _homeScroll,
-                      onOpenAdd: _openAdd,
-                      onOpenTransfer: _openTransferFromHome,
-                      onOpenMonthPicker: () =>
-                          setState(() => _modal = _ActiveModalType.monthPicker),
-                      onOpenAddWallet: () =>
-                          setState(() => _modal = _ActiveModalType.addWallet),
-                      onOpenSettings: () =>
-                          setState(() => _modal = _ActiveModalType.settings),
-                      onOpenFilterSheet: () =>
-                          setState(() => _modal = _ActiveModalType.filter),
-                      onOpenMonthlyRecap: () => setState(
-                        () => _modal = _ActiveModalType.monthlyRecap,
+                    _buildAnimatedTabPane(
+                      active: vm.activeTab == 0,
+                      child: HomeTabView(
+                        viewModel: vm,
+                        scrollController: _homeScroll,
+                        onOpenAdd: _openAdd,
+                        onOpenTransfer: _openTransferFromHome,
+                        onOpenMonthPicker: () => setState(
+                          () => _modal = _ActiveModalType.monthPicker,
+                        ),
+                        onOpenAddWallet: () => setState(
+                          () => _modal = _ActiveModalType.addWallet,
+                        ),
+                        onOpenSettings: () => setState(
+                          () => _modal = _ActiveModalType.settings,
+                        ),
+                        onOpenFilterSheet: () =>
+                            setState(() => _modal = _ActiveModalType.filter),
+                        onOpenMonthlyRecap: () => setState(
+                          () => _modal = _ActiveModalType.monthlyRecap,
+                        ),
+                        onOpenSmsInAddSheet: _openSmsInAdd,
+                        onOpenTransactionDetail: (tx) => setState(() {
+                          _detailTx = tx;
+                          _modal = _ActiveModalType.detail;
+                        }),
+                        onOpenTransactionContext: (tx) =>
+                            setState(() => _contextTx = tx),
+                        onOpenCreateTemplate: () => setState(
+                          () => _modal = _ActiveModalType.createTemplate,
+                        ),
+                        onOpenBatchSms: () => setState(() {
+                          _batchSmsInitialText = null;
+                          _modal = _ActiveModalType.batchSms;
+                        }),
+                        onOpenPayCreditCard: _openPayCreditCard,
                       ),
-                      onOpenSmsInAddSheet: _openSmsInAdd,
-                      onOpenTransactionDetail: (tx) => setState(() {
-                        _detailTx = tx;
-                        _modal = _ActiveModalType.detail;
-                      }),
-                      onOpenTransactionContext: (tx) =>
-                          setState(() => _contextTx = tx),
                     ),
-                    StatsTabView(
-                      viewModel: vm,
-                      scrollController: _statsScroll,
-                      onOpenMonthlyRecap: () => setState(
-                        () => _modal = _ActiveModalType.monthlyRecap,
+                    _buildAnimatedTabPane(
+                      active: vm.activeTab == 1,
+                      child: StatsTabView(
+                        viewModel: vm,
+                        scrollController: _statsScroll,
+                        onOpenMonthlyRecap: () => setState(
+                          () => _modal = _ActiveModalType.monthlyRecap,
+                        ),
+                        onOpenTransactionDetail: (tx) => setState(() {
+                          _detailTx = tx;
+                          _modal = _ActiveModalType.detail;
+                        }),
+                        onOpenCategoryDrilldown: (catStat) => setState(() {
+                          _drilldownCategory = catStat;
+                          _modal = _ActiveModalType.categoryDrilldown;
+                        }),
                       ),
                     ),
-                    WalletsTabView(
-                      viewModel: vm,
-                      scrollController: _walletsScroll,
-                      onQuickAddForWallet: (wId) => _openAdd(
-                        type: TransactionType.expense,
-                        walletId: wId,
+                    _buildAnimatedTabPane(
+                      active: vm.activeTab == 2,
+                      child: WalletsTabView(
+                        viewModel: vm,
+                        scrollController: _walletsScroll,
+                        onQuickAddForWallet: (wId) => _openAdd(
+                          type: TransactionType.expense,
+                          walletId: wId,
+                        ),
+                        onOpenTransferSheet: (wallet) => setState(() {
+                          _transferFromWallet = wallet;
+                          _transferToWalletId = null;
+                          _transferInitialAmount = null;
+                          _modal = _ActiveModalType.transfer;
+                        }),
+                        onOpenPayCreditCard: _openPayCreditCard,
+                        onOpenAddWalletSheet: () => setState(
+                          () => _modal = _ActiveModalType.addWallet,
+                        ),
+                        onOpenEditWalletSheet: (wallet) => setState(() {
+                          _editingWallet = wallet;
+                          _modal = _ActiveModalType.editWallet;
+                        }),
+                        onOpenReconcileWalletSheet: (wallet) => setState(() {
+                          _reconcilingWallet = wallet;
+                          _modal = _ActiveModalType.reconcileWallet;
+                        }),
+                        onOpenAddRecurringSheet: () => setState(
+                          () => _modal = _ActiveModalType.addRecurring,
+                        ),
+                        onOpenTransactionDetail: (tx) => setState(() {
+                          _detailTx = tx;
+                          _modal = _ActiveModalType.detail;
+                        }),
                       ),
-                      onOpenTransferSheet: (wallet) => setState(() {
-                        _transferFromWallet = wallet;
-                        _transferToWalletId = null;
-                        _transferInitialAmount = null;
-                        _modal = _ActiveModalType.transfer;
-                      }),
-                      onOpenPayCreditCard: _openPayCreditCard,
-                      onOpenAddWalletSheet: () =>
-                          setState(() => _modal = _ActiveModalType.addWallet),
-                      onOpenEditWalletSheet: (wallet) => setState(() {
-                        _editingWallet = wallet;
-                        _modal = _ActiveModalType.editWallet;
-                      }),
-                      onOpenAddRecurringSheet: () => setState(
-                        () => _modal = _ActiveModalType.addRecurring,
-                      ),
-                      onOpenTransactionDetail: (tx) => setState(() {
-                        _detailTx = tx;
-                        _modal = _ActiveModalType.detail;
-                      }),
                     ),
-                    PlanTabView(
-                      viewModel: vm,
-                      scrollController: _planScroll,
-                      onTapGoal: (goal) => setState(() {
-                        _activeGoal = goal;
-                        _modal = _ActiveModalType.topUpGoal;
-                      }),
-                      onCreateGoal: () =>
-                          setState(() => _modal = _ActiveModalType.createGoal),
-                      onAddDebt: () =>
-                          setState(() => _modal = _ActiveModalType.addDebt),
-                      onTapDebt: (debt) => setState(() {
-                        _activeDebt = debt;
-                        _modal = _ActiveModalType.debtDetail;
-                      }),
+                    _buildAnimatedTabPane(
+                      active: vm.activeTab == 3,
+                      child: PlanTabView(
+                        viewModel: vm,
+                        scrollController: _planScroll,
+                        onTapGoal: (goal) => setState(() {
+                          _activeGoal = goal;
+                          _modal = _ActiveModalType.topUpGoal;
+                        }),
+                        onCreateGoal: () => setState(
+                          () => _modal = _ActiveModalType.createGoal,
+                        ),
+                        onAddDebt: () =>
+                            setState(() => _modal = _ActiveModalType.addDebt),
+                        onTapDebt: (debt) => setState(() {
+                          _activeDebt = debt;
+                          _modal = _ActiveModalType.debtDetail;
+                        }),
+                      ),
                     ),
                   ],
                 ),
@@ -673,14 +749,13 @@ class _KovaAppShellState extends State<KovaAppShell>
                   child: LiquidGlassDock(
                     activeIndex: vm.activeTab,
                     style: vm.settings.barStyle,
-                    minimized: _dockMinimized,
                     onSelectTab: (idx) {
                       setState(() {
                         _showStickyBalance = false;
-                        _dockMinimized = false;
                       });
                       vm.setActiveTab(idx);
                     },
+                    onRetapActiveTab: _scrollTabToTop,
                     onTapAdd: () => _openAdd(type: TransactionType.expense),
                     onLongPressAdd: () =>
                         _openAdd(type: TransactionType.expense, openVoice: true),
@@ -824,6 +899,10 @@ class _KovaAppShellState extends State<KovaAppShell>
             setState(() => _modal = _ActiveModalType.addWallet),
         onRequestCreateCategory: () =>
             setState(() => _modal = _ActiveModalType.createCategory),
+        onOpenBatchSms: (raw) => setState(() {
+          _batchSmsInitialText = raw;
+          _modal = _ActiveModalType.batchSms;
+        }),
         onDismissed: _closeModal,
       ),
       _ActiveModalType.detail when _detailTx != null => TransactionDetailSheet(
@@ -905,9 +984,19 @@ class _KovaAppShellState extends State<KovaAppShell>
           onDelete: () => vm.deleteWallet(_editingWallet!.id),
           onClose: _closeModal,
         ),
+      _ActiveModalType.reconcileWallet when _reconcilingWallet != null =>
+        ReconcileWalletSheet(
+          wallet: _reconcilingWallet!,
+          onReconcile: (actual, createTx) => vm.reconcileWalletBalance(
+            walletId: _reconcilingWallet!.id,
+            actualBalance: actual,
+            createAdjustmentTransaction: createTx,
+          ),
+          onClose: _closeModal,
+        ),
       _ActiveModalType.addRecurring => AddRecurringBillSheet(
         wallets: vm.wallets,
-        onCreate: (name, amt, dueDay, walletId, badge, remindDays) =>
+        onCreate: (name, amt, dueDay, walletId, badge, remindDays, autoPay) =>
             vm.addRecurringBill(
               name: name,
               amount: amt,
@@ -916,9 +1005,34 @@ class _KovaAppShellState extends State<KovaAppShell>
               dueDay: dueDay,
               walletId: walletId,
               remindDaysBefore: remindDays,
+              autoPay: autoPay,
             ),
         onClose: _closeModal,
       ),
+      _ActiveModalType.createTemplate => CreateQuickTemplateSheet(
+        viewModel: vm,
+        onClose: _closeModal,
+      ),
+      _ActiveModalType.batchSms => BatchSmsImportSheet(
+        viewModel: vm,
+        initialRawText: _batchSmsInitialText,
+        onClose: _closeModal,
+      ),
+      _ActiveModalType.categoryDrilldown when _drilldownCategory != null =>
+        CategoryDrilldownSheet(
+          title: _drilldownCategory!.name,
+          subtitle: 'Tháng ${vm.selectedMonth}/${vm.selectedYear}',
+          accentColor: Color(_drilldownCategory!.colorValue),
+          transactions: vm.transactionsForCategoryKey(
+            _drilldownCategory!.categoryKey,
+          ),
+          viewModel: vm,
+          onSelectTransaction: (tx) => setState(() {
+            _detailTx = tx;
+            _modal = _ActiveModalType.detail;
+          }),
+          onClose: _closeModal,
+        ),
       _ActiveModalType.addDebt => AddDebtSheet(
         wallets: vm.wallets,
         onCreate:

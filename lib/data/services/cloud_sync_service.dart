@@ -25,12 +25,14 @@ class CloudSyncStatus {
     this.lastSyncedMs = 0,
     this.errorMessage,
     this.hasPendingUpload = false,
+    this.lastSyncedDeviceName = '',
   });
 
   final CloudSyncState state;
   final int lastSyncedMs;
   final String? errorMessage;
   final bool hasPendingUpload;
+  final String lastSyncedDeviceName;
 
   static const CloudSyncStatus disabled = CloudSyncStatus(
     state: CloudSyncState.disabled,
@@ -111,6 +113,7 @@ class CloudSyncService {
     CloudSyncState state, {
     int? lastSyncedMs,
     String? errorMessage,
+    String? lastSyncedDeviceName,
   }) {
     if (_disposed) return;
     _status = CloudSyncStatus(
@@ -118,6 +121,11 @@ class CloudSyncService {
       lastSyncedMs: lastSyncedMs ?? _status.lastSyncedMs,
       errorMessage: errorMessage,
       hasPendingUpload: _hasPendingUpload,
+      lastSyncedDeviceName:
+          lastSyncedDeviceName ??
+          (_config.lastSyncedDeviceName.isNotEmpty
+              ? _config.lastSyncedDeviceName
+              : _status.lastSyncedDeviceName),
     );
     _onStatusChanged?.call();
   }
@@ -184,6 +192,14 @@ class CloudSyncService {
       _emitStatus(
         CloudSyncState.offline,
         errorMessage: 'Đồng bộ Realtime hoạt động trực tiếp trên iPhone (iOS).',
+      );
+      return false;
+    }
+    if (_config.looksLikeFirebaseConsoleUrl) {
+      _emitStatus(
+        CloudSyncState.error,
+        errorMessage:
+            'Bạn đang dán link trang chủ Firebase Console. Hãy vào Realtime Database → tab Data và copy link dạng https://...-default-rtdb.asia-southeast1.firebasedatabase.app',
       );
       return false;
     }
@@ -255,11 +271,19 @@ class CloudSyncService {
         'ciphertext': ciphertext,
         'updatedAtMs': snapshot.updatedAtMs > 0 ? snapshot.updatedAtMs : now,
         'deviceId': _deviceId,
-        'schemaVersion': 4,
+        'deviceName': _config.deviceName.trim().isNotEmpty
+            ? _config.deviceName.trim()
+            : 'iPhone này',
+        'schemaVersion': 5,
       };
       await _transport.putJson(uri, payload);
       _hasPendingUpload = false;
-      await _markSynced(now);
+      await _markSynced(
+        now,
+        syncedDeviceName: _config.deviceName.trim().isNotEmpty
+            ? _config.deviceName.trim()
+            : 'iPhone này',
+      );
       return true;
     } on CloudSyncHttpException catch (e) {
       _emitStatus(CloudSyncState.error, errorMessage: e.message);
@@ -334,7 +358,8 @@ class CloudSyncService {
       final applied = await _applyRemoteEnvelope(data, allowSameDevice: false);
       if (applied) {
         final now = DateTime.now().millisecondsSinceEpoch;
-        await _markSynced(now);
+        final remoteDev = (data['deviceName'] as String?)?.trim() ?? '';
+        await _markSynced(now, syncedDeviceName: remoteDev);
       }
     } on FormatException catch (e) {
       _emitStatus(CloudSyncState.error, errorMessage: e.message);
@@ -370,7 +395,11 @@ class CloudSyncService {
       hasUnsyncedLocalChanges: hadPending,
     );
 
+    final remoteDeviceName = (envelope['deviceName'] as String?)?.trim() ?? '';
     await mergerCallback(merged, true);
+    if (remoteDeviceName.isNotEmpty) {
+      _config = _config.copyWith(lastSyncedDeviceName: remoteDeviceName);
+    }
     if (hadPending) {
       // Push back converged snapshot so both devices match 100%
       await _uploadSnapshot(merged);
@@ -378,10 +407,23 @@ class CloudSyncService {
     return true;
   }
 
-  Future<void> _markSynced(int timestampMs) async {
-    _config = _config.copyWith(lastSyncedMs: timestampMs);
+  Future<void> _markSynced(
+    int timestampMs, {
+    String? syncedDeviceName,
+  }) async {
+    final dev = (syncedDeviceName != null && syncedDeviceName.isNotEmpty)
+        ? syncedDeviceName
+        : _config.lastSyncedDeviceName;
+    _config = _config.copyWith(
+      lastSyncedMs: timestampMs,
+      lastSyncedDeviceName: dev,
+    );
     await _crypto.writeSyncConfigJson(jsonEncode(_config.toJson()));
-    _emitStatus(CloudSyncState.connected, lastSyncedMs: timestampMs);
+    _emitStatus(
+      CloudSyncState.connected,
+      lastSyncedMs: timestampMs,
+      lastSyncedDeviceName: dev,
+    );
   }
 
   void _scheduleReconnect() {

@@ -52,6 +52,55 @@ class BankSmsParser {
     caseSensitive: false,
   );
 
+  /// Parses multiple pasted Vietnamese bank SMS / notification lines or blocks at once.
+  List<DetectedBankSms> parseMultiple(
+    String raw, {
+    List<WalletAccount> availableWallets = const [],
+  }) {
+    final normalized = raw.replaceAll('\r\n', '\n').trim();
+    if (normalized.isEmpty) return const [];
+
+    // First try blank-line separated blocks; if a block still holds multiple lines with amounts, split line-by-line
+    final blocks = normalized.split(RegExp(r'\n\s*\n+'));
+    final results = <DetectedBankSms>[];
+    final seen = <String>{};
+
+    void addIfValid(String chunk) {
+      final parsed = tryParse(chunk, availableWallets: availableWallets);
+      if (parsed == null) return;
+      final key = '${parsed.amount}|${parsed.type.name}|${parsed.title.toLowerCase()}';
+      if (seen.add(key)) results.add(parsed);
+    }
+
+    for (final block in blocks) {
+      final lines = block
+          .split('\n')
+          .map((l) => l.trim())
+          .where((l) => l.isNotEmpty)
+          .toList();
+      if (lines.length <= 1) {
+        addIfValid(block);
+        continue;
+      }
+      // Check if individual lines themselves are standalone SMS entries
+      var lineHits = 0;
+      for (final line in lines) {
+        if (tryParse(line, availableWallets: availableWallets) != null) {
+          lineHits++;
+        }
+      }
+      if (lineHits >= 2) {
+        for (final line in lines) {
+          addIfValid(line);
+        }
+      } else {
+        addIfValid(block);
+      }
+    }
+
+    return results;
+  }
+
   DetectedBankSms? tryParse(
     String raw, {
     List<WalletAccount> availableWallets = const [],

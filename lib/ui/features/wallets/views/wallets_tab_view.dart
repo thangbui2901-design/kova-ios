@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../data/services/kova_native_service.dart';
 import '../../../../domain/models/finance_models.dart';
 import '../../../../domain/utils/vn_format.dart';
 import '../../../core/state/kova_view_model.dart';
@@ -21,6 +24,7 @@ class WalletsTabView extends StatefulWidget {
     required this.onOpenEditWalletSheet,
     required this.onOpenAddRecurringSheet,
     required this.onOpenTransactionDetail,
+    this.onOpenReconcileWalletSheet,
   });
 
   final KovaViewModel viewModel;
@@ -32,6 +36,7 @@ class WalletsTabView extends StatefulWidget {
   final ValueChanged<WalletAccount> onOpenEditWalletSheet;
   final VoidCallback onOpenAddRecurringSheet;
   final ValueChanged<FinanceTransaction> onOpenTransactionDetail;
+  final ValueChanged<WalletAccount>? onOpenReconcileWalletSheet;
 
   @override
   State<WalletsTabView> createState() => _WalletsTabViewState();
@@ -39,6 +44,33 @@ class WalletsTabView extends StatefulWidget {
 
 class _WalletsTabViewState extends State<WalletsTabView> {
   Offset? _frontCardPointer;
+  StreamSubscription<DeviceTiltReading>? _tiltSub;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.viewModel.nativeService.isNativeIos) {
+      unawaited(widget.viewModel.nativeService.startTiltUpdates());
+      _tiltSub = widget.viewModel.nativeService.tiltStream.listen((reading) {
+        if (!mounted) return;
+        setState(() {
+          _frontCardPointer = Offset(
+            (0.5 + reading.dx * 0.42).clamp(0.05, 0.95),
+            (0.5 + reading.dy * 0.42).clamp(0.05, 0.95),
+          );
+        });
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _tiltSub?.cancel();
+    if (widget.viewModel.nativeService.isNativeIos) {
+      unawaited(widget.viewModel.nativeService.stopTiltUpdates());
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -200,10 +232,15 @@ class _WalletsTabViewState extends State<WalletsTabView> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Định kỳ sắp trừ',
-                    style: p.textStyle(size: 14.5, weight: FontWeight.w700),
+                  Expanded(
+                    child: Text(
+                      'Định kỳ sắp trừ',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: p.textStyle(size: 14.5, weight: FontWeight.w700),
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   GestureDetector(
                     onTap: widget.onOpenAddRecurringSheet,
                     child: Container(
@@ -252,14 +289,54 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              vm.recurringBills[i].name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: p.textStyle(
-                                size: 14,
-                                weight: FontWeight.w600,
-                              ),
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    vm.recurringBills[i].name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: p.textStyle(
+                                      size: 14,
+                                      weight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                GestureDetector(
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    vm.toggleRecurringAutoPay(
+                                      vm.recurringBills[i].id,
+                                      !vm.recurringBills[i].autoPay,
+                                    );
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: vm.recurringBills[i].autoPay
+                                          ? p.posSoft
+                                          : p.cardSub,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      vm.recurringBills[i].autoPay
+                                          ? 'Tự động'
+                                          : 'Thủ công',
+                                      style: p.textStyle(
+                                        size: 10,
+                                        weight: FontWeight.w700,
+                                        color: vm.recurringBills[i].autoPay
+                                            ? p.pos
+                                            : p.muted,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 2),
                             Text(
@@ -369,7 +446,93 @@ class _WalletsTabViewState extends State<WalletsTabView> {
             textAlign: TextAlign.center,
             style: p.textStyle(size: 13, color: p.muted, height: 1.4),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 7,
+            runSpacing: 7,
+            children: [
+              for (final preset in const [
+                (
+                  'Vietcombank',
+                  'Tài khoản chính',
+                  CardNetwork.visa,
+                  0xFF065F46,
+                  [0xFF065F46, 0xFF047857],
+                ),
+                (
+                  'MB Bank',
+                  'Tài khoản ngân hàng',
+                  CardNetwork.visa,
+                  0xFF1E3A8A,
+                  [0xFF1D4ED8, 0xFF1E3A8A],
+                ),
+                (
+                  'Techcombank',
+                  'Tài khoản ngân hàng',
+                  CardNetwork.mastercard,
+                  0xFFB91C1C,
+                  [0xFFDC2626, 0xFF7F1D1D],
+                ),
+                (
+                  'MoMo',
+                  'Ví điện tử',
+                  CardNetwork.ewallet,
+                  0xFFBE185D,
+                  [0xFFD82D8B, 0xFF831843],
+                ),
+                (
+                  'Tiền mặt',
+                  'Ví cá nhân',
+                  CardNetwork.ewallet,
+                  0xFFD97706,
+                  [0xFFD97706, 0xFF92400E],
+                ),
+              ])
+                GestureDetector(
+                  onTap: () {
+                    HapticFeedback.mediumImpact();
+                    widget.viewModel.addWallet(
+                      name: preset.$1,
+                      label: preset.$2,
+                      initialBalance: 0,
+                      network: preset.$3,
+                      colorValue: preset.$4,
+                      gradientColors: preset.$5,
+                    );
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.cardSub,
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Color(preset.$4),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          '+ ${preset.$1}',
+                          style: p.textStyle(size: 12, weight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
           GestureDetector(
             onTap: widget.onOpenAddWalletSheet,
             child: Container(
@@ -569,7 +732,7 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
             Expanded(
               child: GestureDetector(
                 onTap: () {
@@ -582,7 +745,7 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                 },
                 child: Container(
                   height: 44,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   decoration: BoxDecoration(
                     color: p.card,
                     borderRadius: BorderRadius.circular(16),
@@ -598,11 +761,11 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                           size: 14,
                           color: p.text,
                         ),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 4),
                         Text(
-                          'Chuyển ví',
+                          'Chuyển',
                           style: p.textStyle(
-                            size: 12.5,
+                            size: 12,
                             weight: FontWeight.w600,
                           ),
                         ),
@@ -612,7 +775,48 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                 ),
               ),
             ),
-            const SizedBox(width: 10),
+            if (widget.onOpenReconcileWalletSheet != null) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    widget.onOpenReconcileWalletSheet!(front);
+                  },
+                  child: Container(
+                    height: 44,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    decoration: BoxDecoration(
+                      color: p.card,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: p.elevBtn,
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            CupertinoIcons.checkmark_shield,
+                            size: 14,
+                            color: p.accent,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Đối soát',
+                            style: p.textStyle(
+                              size: 12,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(width: 8),
             Expanded(
               child: GestureDetector(
                 onTap: () {
@@ -621,7 +825,7 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                 },
                 child: Container(
                   height: 44,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   decoration: BoxDecoration(
                     color: p.card,
                     borderRadius: BorderRadius.circular(16),
@@ -633,11 +837,11 @@ class _WalletsTabViewState extends State<WalletsTabView> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(CupertinoIcons.pencil, size: 14, color: p.text),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 4),
                         Text(
-                          'Sửa / Xóa',
+                          'Sửa',
                           style: p.textStyle(
-                            size: 12.5,
+                            size: 12,
                             weight: FontWeight.w600,
                           ),
                         ),

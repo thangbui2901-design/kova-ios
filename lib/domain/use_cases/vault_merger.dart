@@ -93,6 +93,11 @@ class VaultMerger {
       remote.debts,
       (d) => d.id,
     )..sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
+    final mergedTemplates = mergeById<QuickTemplate>(
+      local.quickTemplates,
+      remote.quickTemplates,
+      (t) => t.id,
+    );
 
     final mergedBudgets = remoteIsNewer
         ? {...local.budgets, ...remote.budgets}
@@ -110,6 +115,7 @@ class VaultMerger {
       recurringBills: mergedBills,
       customCategories: mergedCats,
       debts: mergedDebts,
+      quickTemplates: mergedTemplates,
       deletedIds: mergedDeleted,
       updatedAtMs: math.max(local.updatedAtMs, remote.updatedAtMs) + 1,
       settings: local.settings.copyWith(

@@ -66,9 +66,12 @@ class _SettingsSheetState extends State<SettingsSheet> {
   // Cloud Sync E2EE state
   final _syncUrlCtrl = TextEditingController();
   final _syncKeyCtrl = TextEditingController();
+  final _syncDeviceNameCtrl = TextEditingController();
   bool _obscureSyncKey = true;
   bool _syncBusy = false;
   bool _showFirebaseGuide = false;
+  bool _showPairingQr = false;
+  Uint8List? _pairingQrBytes;
   String? _syncLocalError;
 
   @override
@@ -82,6 +85,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
     _importKeyCtrl.dispose();
     _syncUrlCtrl.dispose();
     _syncKeyCtrl.dispose();
+    _syncDeviceNameCtrl.dispose();
     super.dispose();
   }
 
@@ -92,11 +96,16 @@ class _SettingsSheetState extends State<SettingsSheet> {
       _passError = null;
       _importError = null;
       _syncLocalError = null;
+      _showPairingQr = false;
+      _pairingQrBytes = null;
       _exportedBundle = null;
       _confirmWipe = false;
       _ownerNameCtrl.text = widget.viewModel.settings.ownerName;
       _syncUrlCtrl.text = widget.viewModel.syncConfig.databaseUrl;
       _syncKeyCtrl.text = widget.viewModel.syncConfig.syncKey;
+      _syncDeviceNameCtrl.text = widget.viewModel.syncConfig.deviceName.isNotEmpty
+          ? widget.viewModel.syncConfig.deviceName
+          : widget.viewModel.deviceCapabilities.deviceName;
       _oldPassCtrl.clear();
       _newPassCtrl.clear();
       _confirmPassCtrl.clear();
@@ -418,18 +427,13 @@ class _SettingsSheetState extends State<SettingsSheet> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        _segItem(
-                          p,
-                          'Sáng',
-                          !s.isDarkMode,
-                          () => vm.setDarkMode(false),
-                        ),
-                        _segItem(
-                          p,
-                          'Tối',
-                          s.isDarkMode,
-                          () => vm.setDarkMode(true),
-                        ),
+                        for (final preset in ThemeModePreset.values)
+                          _segItem(
+                            p,
+                            preset.label,
+                            s.resolvedThemePreset == preset,
+                            () => vm.setThemePreset(preset),
+                          ),
                       ],
                     ),
                   ),
@@ -451,58 +455,58 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 ),
               ),
               const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: p.cardSub,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  children: AccentPreset.values.map((preset) {
-                    final on = s.accent == preset;
-                    return Expanded(
-                      child: GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          vm.setAccent(preset);
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          decoration: BoxDecoration(
-                            color: on ? p.card : Colors.transparent,
-                            borderRadius: BorderRadius.circular(11),
-                            boxShadow: on ? p.elevBtn : null,
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Color(preset.previewColorValue),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                preset.label,
-                                style: p.textStyle(
-                                  size: 12,
-                                  weight: on
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: on ? p.text : p.muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+              Wrap(
+                spacing: 7,
+                runSpacing: 7,
+                children: AccentPreset.values.map((preset) {
+                  final on = s.accent == preset;
+                  return GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      vm.setAccent(preset);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 8,
                       ),
-                    );
-                  }).toList(),
-                ),
+                      decoration: BoxDecoration(
+                        color: on ? p.card : p.cardSub,
+                        borderRadius: BorderRadius.circular(12),
+                        border: on
+                            ? Border.all(
+                                color: Color(preset.previewColorValue),
+                                width: 1.4,
+                              )
+                            : null,
+                        boxShadow: on ? p.elevBtn : null,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 9,
+                            height: 9,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Color(preset.previewColorValue),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            preset.label,
+                            style: p.textStyle(
+                              size: 12,
+                              weight: on ? FontWeight.w700 : FontWeight.w500,
+                              color: on ? p.text : p.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }).toList(),
               ),
               const SizedBox(height: 14),
               Text(
@@ -671,9 +675,11 @@ class _SettingsSheetState extends State<SettingsSheet> {
             children: [
               _switchTile(
                 p: p,
-                icon: CupertinoIcons.viewfinder,
+                icon: vm.isTouchIdDevice
+                    ? CupertinoIcons.lock_shield
+                    : CupertinoIcons.viewfinder,
                 badgeColor: const Color(0xFF10B981),
-                title: 'Mở khóa bằng Face ID',
+                title: 'Mở khóa bằng ${vm.biometricLabel}',
                 subtitle: 'Sử dụng sinh trắc học iPhone',
                 value: s.faceIdEnabled,
                 onChanged: vm.setFaceIdEnabled,
@@ -797,19 +803,89 @@ class _SettingsSheetState extends State<SettingsSheet> {
           ),
           child: Column(
             children: [
-              _navTile(
-                p: p,
-                icon: CupertinoIcons.arrow_2_circlepath_circle_fill,
-                badgeColor: const Color(0xFF0EA5E9),
-                title: 'Đồng bộ Realtime giữa các máy',
-                trailingText: switch (vm.syncStatus.state) {
-                  CloudSyncState.connected => 'Đang bật',
-                  CloudSyncState.connecting || CloudSyncState.syncing => 'Đang sync',
-                  CloudSyncState.offline => 'Chờ mạng',
-                  CloudSyncState.error => 'Lỗi',
-                  CloudSyncState.disabled => 'Tắt',
-                },
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: () => _openSubPage(_SettingsPage.cloudSync),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      _iconBadge(
+                        CupertinoIcons.arrow_2_circlepath_circle_fill,
+                        const Color(0xFF0EA5E9),
+                      ),
+                      const SizedBox(width: 11),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Đồng bộ Realtime giữa các máy',
+                              style: p.textStyle(
+                                size: 14,
+                                weight: FontWeight.w600,
+                              ),
+                            ),
+                            if (vm.syncStatus.lastSyncedMs > 0 &&
+                                vm.syncConfig.enabled)
+                              Text(
+                                vm.syncStatus.lastSyncedDeviceName.isNotEmpty
+                                    ? 'Từ ${vm.syncStatus.lastSyncedDeviceName}'
+                                    : 'Đã đồng bộ AES-256 E2EE',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: p.textStyle(size: 11.5, color: p.muted),
+                              ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: switch (vm.syncStatus.state) {
+                            CloudSyncState.connected => p.pos,
+                            CloudSyncState.connecting ||
+                            CloudSyncState.syncing =>
+                              const Color(0xFF0EA5E9),
+                            CloudSyncState.offline => const Color(0xFFF59E0B),
+                            CloudSyncState.error => p.neg,
+                            CloudSyncState.disabled => p.muted,
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        switch (vm.syncStatus.state) {
+                          CloudSyncState.connected => 'Bật',
+                          CloudSyncState.connecting ||
+                          CloudSyncState.syncing =>
+                            'Đang sync',
+                          CloudSyncState.offline => 'Chờ mạng',
+                          CloudSyncState.error => 'Lỗi',
+                          CloudSyncState.disabled => 'Tắt',
+                        },
+                        style: p.textStyle(
+                          size: 12,
+                          weight: FontWeight.w600,
+                          color: vm.syncStatus.state == CloudSyncState.error
+                              ? p.neg
+                              : p.muted,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 14,
+                        color: p.muted.withValues(alpha: 0.65),
+                      ),
+                    ],
+                  ),
+                ),
               ),
               _insetDivider(p),
               _navTile(
@@ -1254,7 +1330,10 @@ class _SettingsSheetState extends State<SettingsSheet> {
       final hh = dt.hour.toString().padLeft(2, '0');
       final mm = dt.minute.toString().padLeft(2, '0');
       final ss = dt.second.toString().padLeft(2, '0');
-      return 'Đồng bộ lần cuối lúc $hh:$mm:$ss (${dt.day}/${dt.month})';
+      final dev = st.lastSyncedDeviceName.isNotEmpty
+          ? ' từ ${st.lastSyncedDeviceName}'
+          : '';
+      return 'Đồng bộ lần cuối$dev lúc $hh:$mm:$ss (${dt.day}/${dt.month})';
     }
 
     const firebaseRulesJson =
@@ -1368,10 +1447,18 @@ class _SettingsSheetState extends State<SettingsSheet> {
                         onTap: () async {
                           HapticFeedback.selectionClick();
                           final code = vm.encodeSyncPairingCode();
-                          await Clipboard.setData(ClipboardData(text: code));
-                          vm.showToast(
-                            'Đã sao chép mã ghép nối — gửi sang máy thứ 2 để dán!',
-                          );
+                          if (_showPairingQr) {
+                            setState(() => _showPairingQr = false);
+                            return;
+                          }
+                          final bytes = await vm.nativeService
+                              .generateQrCodePng(code);
+                          if (mounted) {
+                            setState(() {
+                              _pairingQrBytes = bytes;
+                              _showPairingQr = true;
+                            });
+                          }
                         },
                         child: Container(
                           height: 40,
@@ -1380,12 +1467,168 @@ class _SettingsSheetState extends State<SettingsSheet> {
                             borderRadius: BorderRadius.circular(13),
                           ),
                           child: Center(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  CupertinoIcons.qrcode,
+                                  size: 15,
+                                  color: p.accent,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  _showPairingQr ? 'Ẩn QR' : 'Hiện QR',
+                                  style: p.textStyle(
+                                    size: 12,
+                                    weight: FontWeight.w700,
+                                    color: p.accent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () async {
+                        HapticFeedback.lightImpact();
+                        if (!vm.nativeService.isNativeIos) {
+                          vm.showToast(
+                            'Quét camera QR hoạt động trực tiếp trên iPhone (iOS)',
+                          );
+                          return;
+                        }
+                        final scanned = await vm.nativeService.scanQrCode();
+                        if (scanned == null || scanned.trim().isEmpty) return;
+                        setState(() {
+                          _syncBusy = true;
+                          _syncLocalError = null;
+                        });
+                        try {
+                          await vm.applySyncPairingCode(scanned.trim());
+                          if (mounted) {
+                            setState(() {
+                              _syncUrlCtrl.text = vm.syncConfig.databaseUrl;
+                              _syncKeyCtrl.text = vm.syncConfig.syncKey;
+                              _syncBusy = false;
+                            });
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            setState(() {
+                              _syncBusy = false;
+                              _syncLocalError = e
+                                  .toString()
+                                  .replaceFirst('FormatException: ', '');
+                            });
+                          }
+                        }
+                      },
+                      child: Container(
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: p.brand,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Center(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                CupertinoIcons.qrcode_viewfinder,
+                                size: 15,
+                                color: p.brandFg,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                'Quét QR máy kia',
+                                style: p.textStyle(
+                                  size: 12,
+                                  weight: FontWeight.w700,
+                                  color: p.brandFg,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (_showPairingQr && cfg.isConfigured) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    children: [
+                      if (_pairingQrBytes != null)
+                        Image.memory(
+                          _pairingQrBytes!,
+                          width: 184,
+                          height: 184,
+                          filterQuality: FilterQuality.none,
+                        )
+                      else
+                        Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            'Mã QR hình ảnh tạo trực tiếp trên iPhone (iOS). Bạn vẫn có thể bấm Copy mã ghép nối bên dưới.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Color(0xFF0F172A),
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Mở Kova trên iPhone thứ 2 → Cài đặt → Đồng bộ Realtime → Quét QR máy kia',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Color(0xFF475569),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  if (cfg.isConfigured) ...[
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () async {
+                          HapticFeedback.selectionClick();
+                          final code = vm.encodeSyncPairingCode();
+                          await Clipboard.setData(ClipboardData(text: code));
+                          vm.showToast(
+                            'Đã sao chép mã ghép nối — gửi sang máy thứ 2 để dán!',
+                          );
+                        },
+                        child: Container(
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: p.cardSub,
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: Center(
                             child: Text(
-                              'Copy mã ghép nối',
+                              'Copy mã chữ',
                               style: p.textStyle(
-                                size: 12,
-                                weight: FontWeight.w700,
-                                color: p.accent,
+                                size: 11.5,
+                                weight: FontWeight.w600,
                               ),
                             ),
                           ),
@@ -1434,17 +1677,17 @@ class _SettingsSheetState extends State<SettingsSheet> {
                         }
                       },
                       child: Container(
-                        height: 40,
+                        height: 36,
                         decoration: BoxDecoration(
                           color: p.cardSub,
-                          borderRadius: BorderRadius.circular(13),
+                          borderRadius: BorderRadius.circular(11),
                         ),
                         child: Center(
                           child: Text(
                             'Dán mã từ máy khác',
                             style: p.textStyle(
-                              size: 12,
-                              weight: FontWeight.w700,
+                              size: 11.5,
+                              weight: FontWeight.w600,
                             ),
                           ),
                         ),
@@ -1559,6 +1802,31 @@ class _SettingsSheetState extends State<SettingsSheet> {
                   ],
                 ),
               ),
+              Divider(
+                height: 1,
+                indent: 44,
+                color: p.muted.withValues(alpha: 0.14),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                child: Row(
+                  children: [
+                    Icon(CupertinoIcons.device_phone_portrait, size: 16, color: p.muted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _syncDeviceNameCtrl,
+                        style: p.textStyle(size: 13, weight: FontWeight.w500),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          hintText: 'Tên thiết bị này (vd: iPhone 16 Pro)',
+                          hintStyle: p.textStyle(size: 12.5, color: p.muted),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),
@@ -1642,6 +1910,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                           databaseUrl: url,
                           syncKey: key,
                           enabled: true,
+                          deviceName: _syncDeviceNameCtrl.text.trim(),
                         );
                         if (mounted) setState(() => _syncBusy = false);
                       },

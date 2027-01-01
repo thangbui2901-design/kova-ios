@@ -23,6 +23,7 @@ class AddTransactionSheet extends StatefulWidget {
     required this.onRequestAddWallet,
     required this.onRequestCreateCategory,
     required this.onDismissed,
+    this.onOpenBatchSms,
     this.initialAmount,
     this.initialTitle,
     this.initialCategoryKey,
@@ -38,6 +39,7 @@ class AddTransactionSheet extends StatefulWidget {
   final VoidCallback onRequestAddWallet;
   final VoidCallback onRequestCreateCategory;
   final VoidCallback onDismissed;
+  final ValueChanged<String?>? onOpenBatchSms;
   final int? initialAmount;
   final String? initialTitle;
   final String? initialCategoryKey;
@@ -257,10 +259,19 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       widget.viewModel.showToast('Clipboard đang trống');
       return;
     }
-    final detected = widget.viewModel.bankSmsParser.tryParse(
+    final multi = widget.viewModel.bankSmsParser.parseMultiple(
       raw,
       availableWallets: widget.viewModel.wallets,
     );
+    if (multi.length >= 2 && widget.onOpenBatchSms != null) {
+      widget.onOpenBatchSms!(raw);
+      return;
+    }
+    final detected = multi.firstOrNull ??
+        widget.viewModel.bankSmsParser.tryParse(
+          raw,
+          availableWallets: widget.viewModel.wallets,
+        );
     if (detected == null) {
       // Fall back to natural Vietnamese parser
       _onSmartChanged(raw);
@@ -325,7 +336,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
     return '${dt.day}/${dt.month}/${dt.year} · $hh:$mm';
   }
 
-  Future<void> _save() async {
+  Future<void> _save({bool keepOpen = false}) async {
     if (_savedMorph) return;
     final amount = _currentAmount;
     if (amount <= 0) {
@@ -364,16 +375,31 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
       title: _noteCtrl.text,
       createdAt: _selectedDate,
       receiptImagePath: _receiptPath,
+      switchToHome: !keepOpen,
     );
 
     await Future<void>.delayed(const Duration(milliseconds: 240));
-    if (mounted) widget.onDismissed();
+    if (!mounted) return;
+    if (keepOpen) {
+      setState(() {
+        _savedMorph = false;
+        _expr = '';
+        _noteCtrl.clear();
+        _smartCtrl.clear();
+        _receiptPath = null;
+        _amtPopTick++;
+      });
+    } else {
+      widget.onDismissed();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
     final vm = widget.viewModel;
+    final screenSize = MediaQuery.sizeOf(context);
+    final isCompact = screenSize.height < 700 || screenSize.width < 380;
     final isExp = _type == TransactionType.expense;
     final availableCats = isExp ? vm.expenseCategories : vm.incomeCategories;
     if (!availableCats.any((c) => c.key == _categoryKey) &&
@@ -598,9 +624,12 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                   secondChild: const SizedBox.shrink(),
                 ),
 
-                // 2. Hero Amount Focus Area
+                // 2. Hero Amount Focus Area (compact-aware for 4.7" iOS 15 screens)
                 Padding(
-                  padding: const EdgeInsets.only(top: 12, bottom: 14),
+                  padding: EdgeInsets.only(
+                    top: isCompact ? 6 : 12,
+                    bottom: isCompact ? 8 : 14,
+                  ),
                   child: Column(
                     children: [
                       SizedBox(
@@ -627,7 +656,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                               TextSpan(
                                 text: VnFormat.vnd(amount),
                                 style: p.textStyle(
-                                  size: 44,
+                                  size: isCompact ? 34 : 44,
                                   weight: FontWeight.w700,
                                   letterSpacing: -1.4,
                                   height: 1.05,
@@ -637,7 +666,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                               TextSpan(
                                 text: ' ₫',
                                 style: p.textStyle(
-                                  size: 22,
+                                  size: isCompact ? 18 : 22,
                                   weight: FontWeight.w500,
                                   color: p.muted,
                                 ),
@@ -1005,62 +1034,53 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                   ),
                 ),
 
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
 
-                // 4. ONE Unified 4-Column Quick-Amount Accessory Strip
-                Container(
-                  height: 36,
-                  decoration: BoxDecoration(
-                    color: p.cardSub,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Row(
-                    children: [
-                      for (final (i, item) in [
-                        ('+50k', 50000),
-                        ('+100k', 100000),
-                        ('+200k', 200000),
-                        ('+500k', 500000),
-                      ].indexed) ...[
-                        if (i > 0)
-                          VerticalDivider(
-                            width: 1,
-                            thickness: 1,
-                            indent: 8,
-                            endIndent: 8,
-                            color: p.muted.withValues(alpha: 0.16),
+                // 4. Smart Adaptive Quick-Amount Accessory Strip
+                SizedBox(
+                  height: 34,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    itemCount: vm.smartQuickAmounts.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 7),
+                    itemBuilder: (context, idx) {
+                      final val = vm.smartQuickAmounts[idx];
+                      final isPlus = amount > 0;
+                      return GestureDetector(
+                        onTap: () => _addDelta(val),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 13),
+                          decoration: BoxDecoration(
+                            color: p.cardSub,
+                            borderRadius: BorderRadius.circular(13),
                           ),
-                        Expanded(
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(14),
-                            onTap: () => _addDelta(item.$2),
-                            child: Center(
-                              child: Text(
-                                item.$1,
-                                style: p.textStyle(
-                                  size: 12.5,
-                                  weight: FontWeight.w600,
-                                  color: p.muted,
-                                  tabular: true,
-                                ),
+                          child: Center(
+                            child: Text(
+                              '${isPlus ? '+' : ''}${VnFormat.shortVnd(val)}',
+                              style: p.textStyle(
+                                size: 12.5,
+                                weight: FontWeight.w600,
+                                color: p.text,
+                                tabular: true,
                               ),
                             ),
                           ),
                         ),
-                      ],
-                    ],
+                      );
+                    },
                   ),
                 ),
 
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
 
-                // 5. Open Borderless 3-Column Keypad
+                // 5. Open Borderless 3-Column Tactile Keypad (Spring Press Physics)
                 GridView.count(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   crossAxisCount: 3,
-                  childAspectRatio: 2.35,
-                  mainAxisSpacing: 4,
+                  childAspectRatio: isCompact ? 2.75 : 2.35,
+                  mainAxisSpacing: isCompact ? 2 : 4,
                   crossAxisSpacing: 6,
                   children: [
                     for (final k in [
@@ -1077,42 +1097,41 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                       '0',
                       'back',
                     ])
-                      InkWell(
-                        borderRadius: BorderRadius.circular(16),
+                      _TactileKeypadKey(
                         onTap: () => _tapKey(k),
-                        child: Center(
-                          child: k == 'back'
-                              ? Icon(
-                                  CupertinoIcons.delete_left,
-                                  size: 21,
-                                  color: p.muted,
-                                )
-                              : Text(
-                                  k,
-                                  style: p.textStyle(
-                                    size: k == '000' ? 16 : 24,
-                                    weight: k == '000'
-                                        ? FontWeight.w600
-                                        : FontWeight.w500,
-                                    color: k == '000' ? p.muted : p.text,
-                                    tabular: true,
-                                  ),
+                        child: k == 'back'
+                            ? Icon(
+                                CupertinoIcons.delete_left,
+                                size: isCompact ? 19 : 21,
+                                color: p.muted,
+                              )
+                            : Text(
+                                k,
+                                style: p.textStyle(
+                                  size: k == '000'
+                                      ? (isCompact ? 14.5 : 16)
+                                      : (isCompact ? 21 : 24),
+                                  weight: k == '000'
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                  color: k == '000' ? p.muted : p.text,
+                                  tabular: true,
                                 ),
-                        ),
+                              ),
                       ),
                   ],
                 ),
 
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
 
-                // 6. Bottom '+' Math Circle + Live Amount CTA
+                // 6. Bottom '+' Math Circle + Save & Add Another + Live Amount CTA
                 Row(
                   children: [
                     GestureDetector(
                       onTap: () => _tapKey('+'),
                       child: Container(
-                        width: 48,
-                        height: 48,
+                        width: isCompact ? 44 : 48,
+                        height: isCompact ? 44 : 48,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: p.cardSub,
@@ -1121,20 +1140,42 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                           child: Text(
                             '+',
                             style: p.textStyle(
-                              size: 22,
+                              size: 21,
                               weight: FontWeight.w600,
                             ),
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: () => _save(keepOpen: true),
+                      child: Container(
+                        height: isCompact ? 44 : 48,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        decoration: BoxDecoration(
+                          color: p.cardSub,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Center(
+                          child: Text(
+                            'Thêm tiếp',
+                            style: p.textStyle(
+                              size: 12.5,
+                              weight: FontWeight.w600,
+                              color: amount > 0 ? p.accent : p.muted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: GestureDetector(
-                        onTap: _save,
+                        onTap: () => _save(keepOpen: false),
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 200),
-                          height: 48,
+                          height: isCompact ? 44 : 48,
                           decoration: BoxDecoration(
                             color: _savedMorph
                                 ? p.pos
@@ -1159,21 +1200,29 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
                                         'Đã lưu',
                                         style: TextStyle(
                                           color: Colors.white,
-                                          fontSize: 14.5,
+                                          fontSize: 14,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
                                     ],
                                   )
-                                : Text(
-                                    amount > 0
-                                        ? 'Lưu · ${VnFormat.vnd(amount)} ₫'
-                                        : 'Lưu giao dịch',
-                                    style: p.textStyle(
-                                      size: 14.5,
-                                      weight: FontWeight.w600,
-                                      color: p.brandFg,
-                                      tabular: true,
+                                : FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                      ),
+                                      child: Text(
+                                        amount > 0
+                                            ? 'Lưu · ${VnFormat.shortVnd(amount)} ₫'
+                                            : 'Lưu giao dịch',
+                                        style: p.textStyle(
+                                          size: 14,
+                                          weight: FontWeight.w600,
+                                          color: p.brandFg,
+                                          tabular: true,
+                                        ),
+                                      ),
                                     ),
                                   ),
                           ),
@@ -1375,6 +1424,47 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TactileKeypadKey extends StatefulWidget {
+  const _TactileKeypadKey({required this.onTap, required this.child});
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<_TactileKeypadKey> createState() => _TactileKeypadKeyState();
+}
+
+class _TactileKeypadKeyState extends State<_TactileKeypadKey> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = KovaThemeScope.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapUp: (_) {
+        setState(() => _down = false);
+        widget.onTap();
+      },
+      onTapCancel: () => setState(() => _down = false),
+      child: AnimatedScale(
+        duration: const Duration(milliseconds: 95),
+        curve: Curves.easeOutCubic,
+        scale: _down ? 0.90 : 1.0,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 95),
+          decoration: BoxDecoration(
+            color: _down ? p.cardSub : Colors.transparent,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Center(child: widget.child),
         ),
       ),
     );

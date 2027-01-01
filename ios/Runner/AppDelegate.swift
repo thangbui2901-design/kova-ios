@@ -1,5 +1,8 @@
 import AVFoundation
+import CoreImage
+import CoreMotion
 import Flutter
+import LocalAuthentication
 import Speech
 import UIKit
 import UniformTypeIdentifiers
@@ -61,6 +64,13 @@ final class KovaNativeBridge: NSObject,
   private var speechRecognizer: SFSpeechRecognizer?
   private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
   private var recognitionTask: SFSpeechRecognitionTask?
+
+  // Gyroscope tilt state (Apple Card 3D metallic sheen)
+  private let motionManager = CMMotionManager()
+  private var tiltActiveCount = 0
+
+  // QR scanner callback
+  private var qrResultCallback: FlutterResult?
 
   private override init() {
     super.init()
@@ -149,6 +159,24 @@ final class KovaNativeBridge: NSObject,
 
     case "syncWidgetSummary":
       syncWidgetSummary(args: args)
+      result(nil)
+
+    case "getDeviceCapabilities":
+      result(readDeviceCapabilities())
+
+    case "generateQrCode":
+      let content = args["content"] as? String ?? ""
+      result(generateQrCodePng(content: content))
+
+    case "scanQrCode":
+      presentQrScanner(result: result)
+
+    case "startTiltUpdates":
+      startTiltUpdates()
+      result(nil)
+
+    case "stopTiltUpdates":
+      stopTiltUpdates()
       result(nil)
 
     default:
@@ -550,5 +578,257 @@ final class KovaNativeBridge: NSObject,
       WidgetCenter.shared.reloadAllTimelines()
     }
     #endif
+  }
+
+  // MARK: - Device Capabilities (Face ID vs Touch ID for iOS 15.8.8 + Device Name)
+
+  private func readDeviceCapabilities() -> [String: Any] {
+    let context = LAContext()
+    var authError: NSError?
+    _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &authError)
+
+    let biometryStr: String
+    switch context.biometryType {
+    case .faceID:
+      biometryStr = "faceId"
+    case .touchID:
+      biometryStr = "touchId"
+    default:
+      // Fallback: Home-button iPhones without safeArea bottom inset on iOS 15 are Touch ID
+      let bottomInset = UIApplication.shared.connectedScenes
+        .compactMap { $0 as? UIWindowScene }
+        .flatMap { $0.windows }
+        .first?.safeAreaInsets.bottom ?? 0
+      let hasHomeIndicator = bottomInset > 0
+      biometryStr = hasHomeIndicator ? "faceId" : "touchId"
+    }
+
+    return [
+      "biometryType": biometryStr,
+      "deviceName": UIDevice.current.name
+    ]
+  }
+
+  // MARK: - Native CoreImage QR Code Generation (Crisp High-DPI PNG)
+
+  private func generateQrCodePng(content: String) -> FlutterStandardTypedData? {
+    guard let data = content.data(using: .utf8),
+          let filter = CIFilter(name: "CIQRCodeGenerator")
+    else { return nil }
+    filter.setValue(data, forKey: "inputMessage")
+    filter.setValue("M", forKey: "inputCorrectionLevel")
+    guard let output = filter.outputImage else { return nil }
+    let scaled = output.transformed(by: CGAffineTransform(scaleX: 12, y: 12))
+    let context = CIContext()
+    guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
+    let uiImage = UIImage(cgImage: cgImage)
+    guard let png = uiImage.pngData() else { return nil }
+    return FlutterStandardTypedData(bytes: png)
+  }
+
+  // MARK: - Native AVCaptureSession QR Code Scanner
+
+  private func presentQrScanner(result: @escaping FlutterResult) {
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self, let presenter = self.topViewController() else {
+        result(nil)
+        return
+      }
+      guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
+        result(nil)
+        return
+      }
+      AVCaptureDevice.requestAccess(for: .video) { granted in
+        DispatchQueue.main.async {
+          guard granted else {
+            result(nil)
+            return
+          }
+          self.qrResultCallback = result
+          let scanner = KovaQrScannerViewController { [weak self] code in
+            let cb = self?.qrResultCallback
+            self?.qrResultCallback = nil
+            cb?(code)
+          }
+          scanner.modalPresentationStyle = .fullScreen
+          presenter.present(scanner, animated: true)
+        }
+      }
+    }
+  }
+
+  // MARK: - CoreMotion Gyroscope 3D Card Tilt
+
+  private func startTiltUpdates() {
+    tiltActiveCount += 1
+    guard tiltActiveCount == 1, motionManager.isDeviceMotionAvailable else { return }
+    motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
+    motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
+      guard let self = self, let attitude = motion?.attitude else { return }
+      // Comfortable handheld angle centered around ~40 deg pitch
+      let dx = max(-1.0, min(1.0, attitude.roll / 0.65))
+      let dy = max(-1.0, min(1.0, (attitude.pitch - 0.7) / 0.65))
+      self.channel?.invokeMethod("onTiltUpdate", arguments: [
+        "dx": dx,
+        "dy": dy
+      ])
+    }
+  }
+
+  private func stopTiltUpdates() {
+    tiltActiveCount = max(0, tiltActiveCount - 1)
+    if tiltActiveCount == 0 && motionManager.isDeviceMotionActive {
+      motionManager.stopDeviceMotionUpdates()
+    }
+  }
+}
+
+/// Native iOS full-screen QR scanner for 1-second E2EE Sync Pairing between iPhones.
+private final class KovaQrScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+  private let onFinish: (String?) -> Void
+  private let session = AVCaptureSession()
+  private var previewLayer: AVCaptureVideoPreviewLayer?
+  private var finished = false
+
+  init(onFinish: @escaping (String?) -> Void) {
+    self.onFinish = onFinish
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .black
+    setupCamera()
+    setupOverlay()
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    previewLayer?.frame = view.bounds
+  }
+
+  override func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    if session.isRunning {
+      session.stopRunning()
+    }
+  }
+
+  private func setupCamera() {
+    guard let device = AVCaptureDevice.default(for: .video),
+          let input = try? AVCaptureDeviceInput(device: device),
+          session.canAddInput(input)
+    else {
+      finish(with: nil)
+      return
+    }
+    session.addInput(input)
+
+    let output = AVCaptureMetadataOutput()
+    guard session.canAddOutput(output) else {
+      finish(with: nil)
+      return
+    }
+    session.addOutput(output)
+    output.setMetadataObjectsDelegate(self, queue: .main)
+    output.metadataObjectTypes = [.qr]
+
+    let layer = AVCaptureVideoPreviewLayer(session: session)
+    layer.videoGravity = .resizeAspectFill
+    layer.frame = view.bounds
+    view.layer.addSublayer(layer)
+    previewLayer = layer
+
+    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+      self?.session.startRunning()
+    }
+  }
+
+  private func setupOverlay() {
+    let guide = UIView()
+    guide.translatesAutoresizingMaskIntoConstraints = false
+    guide.layer.cornerRadius = 24
+    guide.layer.borderWidth = 2.5
+    guide.layer.borderColor = UIColor(red: 0.20, green: 0.83, blue: 0.60, alpha: 0.95).cgColor
+    guide.backgroundColor = .clear
+    view.addSubview(guide)
+
+    let titleLabel = UILabel()
+    titleLabel.translatesAutoresizingMaskIntoConstraints = false
+    titleLabel.text = "Quét mã QR ghép nối Kova"
+    titleLabel.textColor = .white
+    titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
+    titleLabel.textAlignment = .center
+    view.addSubview(titleLabel)
+
+    let subtitleLabel = UILabel()
+    subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
+    subtitleLabel.text = "Hướng camera vào mã QR trên iPhone còn lại"
+    subtitleLabel.textColor = UIColor.white.withAlphaComponent(0.75)
+    subtitleLabel.font = .systemFont(ofSize: 13, weight: .regular)
+    subtitleLabel.textAlignment = .center
+    view.addSubview(subtitleLabel)
+
+    let closeBtn = UIButton(type: .system)
+    closeBtn.translatesAutoresizingMaskIntoConstraints = false
+    closeBtn.setTitle("Đóng", for: .normal)
+    closeBtn.setTitleColor(.white, for: .normal)
+    closeBtn.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+    closeBtn.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+    closeBtn.layer.cornerRadius = 21
+    closeBtn.addTarget(self, action: #selector(handleClose), for: .touchUpInside)
+    view.addSubview(closeBtn)
+
+    NSLayoutConstraint.activate([
+      guide.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      guide.centerYAnchor.constraint(equalTo: view.centerYAnchor, constant: -16),
+      guide.widthAnchor.constraint(equalToConstant: 248),
+      guide.heightAnchor.constraint(equalToConstant: 248),
+
+      titleLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      titleLabel.bottomAnchor.constraint(equalTo: guide.topAnchor, constant: -36),
+
+      subtitleLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      subtitleLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 6),
+
+      closeBtn.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      closeBtn.widthAnchor.constraint(equalToConstant: 112),
+      closeBtn.heightAnchor.constraint(equalToConstant: 42),
+      closeBtn.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -28)
+    ])
+  }
+
+  @objc private func handleClose() {
+    finish(with: nil)
+  }
+
+  func metadataOutput(
+    _ output: AVCaptureMetadataOutput,
+    didOutput metadataObjects: [AVMetadataObject],
+    from connection: AVCaptureConnection
+  ) {
+    guard !finished,
+          let obj = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+          let value = obj.stringValue,
+          !value.isEmpty
+    else { return }
+    let feedback = UINotificationFeedbackGenerator()
+    feedback.notificationOccurred(.success)
+    finish(with: value)
+  }
+
+  private func finish(with value: String?) {
+    guard !finished else { return }
+    finished = true
+    if session.isRunning {
+      session.stopRunning()
+    }
+    dismiss(animated: true) { [onFinish] in
+      onFinish(value)
+    }
   }
 }

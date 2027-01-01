@@ -205,17 +205,23 @@ enum CardNetwork {
 enum AccentPreset {
   emerald,
   cobalt,
+  champagne,
+  indigo,
   mono;
 
   String get label => switch (this) {
     AccentPreset.emerald => 'Emerald',
     AccentPreset.cobalt => 'Cobalt',
+    AccentPreset.champagne => 'Titan',
+    AccentPreset.indigo => 'Indigo',
     AccentPreset.mono => 'Mono',
   };
 
   int get previewColorValue => switch (this) {
     AccentPreset.emerald => 0xFF10B981,
     AccentPreset.cobalt => 0xFF3B82F6,
+    AccentPreset.champagne => 0xFFD4A853,
+    AccentPreset.indigo => 0xFF818CF8,
     AccentPreset.mono => 0xFF64748B,
   };
 
@@ -223,6 +229,30 @@ enum AccentPreset {
     return AccentPreset.values.firstWhere(
       (e) => e.name == raw,
       orElse: () => AccentPreset.emerald,
+    );
+  }
+}
+
+enum ThemeModePreset {
+  light,
+  dark,
+  oled;
+
+  String get label => switch (this) {
+    ThemeModePreset.light => 'Sáng',
+    ThemeModePreset.dark => 'Tối',
+    ThemeModePreset.oled => 'OLED',
+  };
+
+  bool get isDark => this != ThemeModePreset.light;
+
+  static ThemeModePreset fromKey(String? raw, {bool fallbackDark = false}) {
+    if (raw == null || raw.isEmpty) {
+      return fallbackDark ? ThemeModePreset.dark : ThemeModePreset.light;
+    }
+    return ThemeModePreset.values.firstWhere(
+      (e) => e.name == raw,
+      orElse: () => fallbackDark ? ThemeModePreset.dark : ThemeModePreset.light,
     );
   }
 }
@@ -579,6 +609,117 @@ class SavingGoal {
 }
 
 @immutable
+class QuickTemplate {
+  const QuickTemplate({
+    required this.id,
+    required this.title,
+    required this.amount,
+    required this.type,
+    required this.categoryId,
+    this.customCategoryId,
+    this.walletId,
+    required this.brandLogo,
+    required this.brandColorValue,
+  });
+
+  final String id;
+  final String title;
+  final int amount;
+  final TransactionType type;
+  final CategoryId categoryId;
+  final String? customCategoryId;
+  final String? walletId;
+  final String brandLogo;
+  final int brandColorValue;
+
+  String get categoryKey => customCategoryId ?? categoryId.name;
+
+  QuickTemplate copyWith({
+    String? title,
+    int? amount,
+    TransactionType? type,
+    CategoryId? categoryId,
+    String? customCategoryId,
+    bool clearCustomCategoryId = false,
+    String? walletId,
+    bool clearWalletId = false,
+    String? brandLogo,
+    int? brandColorValue,
+  }) {
+    return QuickTemplate(
+      id: id,
+      title: title ?? this.title,
+      amount: amount ?? this.amount,
+      type: type ?? this.type,
+      categoryId: categoryId ?? this.categoryId,
+      customCategoryId: clearCustomCategoryId
+          ? null
+          : (customCategoryId ?? this.customCategoryId),
+      walletId: clearWalletId ? null : (walletId ?? this.walletId),
+      brandLogo: brandLogo ?? this.brandLogo,
+      brandColorValue: brandColorValue ?? this.brandColorValue,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'title': title,
+    'amount': amount,
+    'type': type.name,
+    'categoryId': categoryId.name,
+    'customCategoryId': customCategoryId,
+    'walletId': walletId,
+    'brandLogo': brandLogo,
+    'brandColorValue': brandColorValue,
+  };
+
+  factory QuickTemplate.fromJson(Map<String, dynamic> json) {
+    final rawType = json['type'] as String? ?? 'expense';
+    return QuickTemplate(
+      id: json['id'] as String,
+      title: json['title'] as String,
+      amount: (json['amount'] as num).toInt(),
+      type: rawType == 'income'
+          ? TransactionType.income
+          : TransactionType.expense,
+      categoryId: CategoryId.fromKey(json['categoryId'] as String? ?? 'food'),
+      customCategoryId: json['customCategoryId'] as String?,
+      walletId: json['walletId'] as String?,
+      brandLogo: json['brandLogo'] as String? ?? 'food',
+      brandColorValue:
+          (json['brandColorValue'] as num?)?.toInt() ?? 0xFFF59E0B,
+    );
+  }
+}
+
+@immutable
+class UpcomingDueItem {
+  const UpcomingDueItem({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    required this.amount,
+    required this.daysUntilDue,
+    required this.brandLogo,
+    required this.colorValue,
+    required this.isCreditCard,
+    this.billId,
+    this.creditWalletId,
+  });
+
+  final String id;
+  final String title;
+  final String subtitle;
+  final int amount;
+  final int daysUntilDue;
+  final String brandLogo;
+  final int colorValue;
+  final bool isCreditCard;
+  final String? billId;
+  final String? creditWalletId;
+}
+
+@immutable
 class RecurringBill {
   const RecurringBill({
     required this.id,
@@ -594,6 +735,8 @@ class RecurringBill {
     this.nextDueMs,
     this.remindDaysBefore = 2,
     this.lastPaidMs,
+    this.autoPay = false,
+    this.lastAutoPaidYm,
   });
 
   final String id;
@@ -609,6 +752,8 @@ class RecurringBill {
   final int? nextDueMs;
   final int remindDaysBefore;
   final int? lastPaidMs;
+  final bool autoPay;
+  final String? lastAutoPaidYm;
 
   DateTime? get nextDueDate =>
       nextDueMs == null ? null : DateTime.fromMillisecondsSinceEpoch(nextDueMs!);
@@ -627,6 +772,8 @@ class RecurringBill {
     int? nextDueMs,
     int? remindDaysBefore,
     int? lastPaidMs,
+    bool? autoPay,
+    String? lastAutoPaidYm,
   }) {
     return RecurringBill(
       id: id,
@@ -642,6 +789,8 @@ class RecurringBill {
       nextDueMs: nextDueMs ?? this.nextDueMs,
       remindDaysBefore: remindDaysBefore ?? this.remindDaysBefore,
       lastPaidMs: lastPaidMs ?? this.lastPaidMs,
+      autoPay: autoPay ?? this.autoPay,
+      lastAutoPaidYm: lastAutoPaidYm ?? this.lastAutoPaidYm,
     );
   }
 
@@ -659,6 +808,8 @@ class RecurringBill {
     'nextDueMs': nextDueMs,
     'remindDaysBefore': remindDaysBefore,
     'lastPaidMs': lastPaidMs,
+    'autoPay': autoPay,
+    'lastAutoPaidYm': lastAutoPaidYm,
   };
 
   factory RecurringBill.fromJson(Map<String, dynamic> json) {
@@ -678,6 +829,8 @@ class RecurringBill {
       nextDueMs: (json['nextDueMs'] as num?)?.toInt(),
       remindDaysBefore: (json['remindDaysBefore'] as num?)?.toInt() ?? 2,
       lastPaidMs: (json['lastPaidMs'] as num?)?.toInt(),
+      autoPay: json['autoPay'] as bool? ?? false,
+      lastAutoPaidYm: json['lastAutoPaidYm'] as String?,
     );
   }
 }
@@ -934,6 +1087,7 @@ class MonthlyRecapData {
 class AppSettings {
   const AppSettings({
     this.isDarkMode = false,
+    this.themePreset,
     this.accent = AccentPreset.emerald,
     this.barStyle = BottomBarStyle.liquidGlass,
     this.hideBalanceByDefault = false,
@@ -949,6 +1103,7 @@ class AppSettings {
   });
 
   final bool isDarkMode;
+  final ThemeModePreset? themePreset;
   final AccentPreset accent;
   final BottomBarStyle barStyle;
   final bool hideBalanceByDefault;
@@ -962,8 +1117,15 @@ class AppSettings {
   final bool billReminderEnabled;
   final bool clipboardAutoDetect;
 
+  ThemeModePreset get resolvedThemePreset =>
+      themePreset ??
+      (isDarkMode ? ThemeModePreset.dark : ThemeModePreset.light);
+
+  bool get isOledBlack => resolvedThemePreset == ThemeModePreset.oled;
+
   AppSettings copyWith({
     bool? isDarkMode,
+    ThemeModePreset? themePreset,
     AccentPreset? accent,
     BottomBarStyle? barStyle,
     bool? hideBalanceByDefault,
@@ -977,8 +1139,16 @@ class AppSettings {
     bool? billReminderEnabled,
     bool? clipboardAutoDetect,
   }) {
+    final nextPreset =
+        themePreset ??
+        (isDarkMode != null
+            ? (isDarkMode ? ThemeModePreset.dark : ThemeModePreset.light)
+            : this.themePreset);
+    final nextDark =
+        nextPreset != null ? nextPreset.isDark : (isDarkMode ?? this.isDarkMode);
     return AppSettings(
-      isDarkMode: isDarkMode ?? this.isDarkMode,
+      isDarkMode: nextDark,
+      themePreset: nextPreset,
       accent: accent ?? this.accent,
       barStyle: barStyle ?? this.barStyle,
       hideBalanceByDefault: hideBalanceByDefault ?? this.hideBalanceByDefault,
@@ -996,7 +1166,8 @@ class AppSettings {
   }
 
   Map<String, dynamic> toJson() => {
-    'isDarkMode': isDarkMode,
+    'isDarkMode': resolvedThemePreset.isDark,
+    'themePreset': resolvedThemePreset.name,
     'accent': accent.name,
     'barStyle': barStyle.name,
     'hideBalanceByDefault': hideBalanceByDefault,
@@ -1012,8 +1183,14 @@ class AppSettings {
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
+    final legacyDark = json['isDarkMode'] as bool? ?? false;
+    final preset = ThemeModePreset.fromKey(
+      json['themePreset'] as String?,
+      fallbackDark: legacyDark,
+    );
     return AppSettings(
-      isDarkMode: json['isDarkMode'] as bool? ?? false,
+      isDarkMode: preset.isDark,
+      themePreset: preset,
       accent: AccentPreset.fromKey(json['accent'] as String? ?? 'emerald'),
       barStyle: BottomBarStyle.fromKey(
         json['barStyle'] as String? ?? 'liquidGlass',
@@ -1040,21 +1217,44 @@ class SyncConfig {
     this.databaseUrl = '',
     this.syncKey = '',
     this.lastSyncedMs = 0,
+    this.deviceName = '',
+    this.lastSyncedDeviceName = '',
   });
 
   final bool enabled;
   final String databaseUrl;
   final String syncKey;
   final int lastSyncedMs;
+  final String deviceName;
+  final String lastSyncedDeviceName;
 
   bool get isConfigured =>
       databaseUrl.trim().isNotEmpty && syncKey.trim().length >= 6;
 
+  bool get looksLikeFirebaseConsoleUrl {
+    final lower = databaseUrl.trim().toLowerCase();
+    return lower.contains('console.firebase.google.com') ||
+        lower.contains('firebase.google.com/project');
+  }
+
+  /// Strips whitespace, accidental `/data`, `/kova_vaults`, `/.json`, query, or fragment
+  /// so user paste mistakes never break Firebase RTDB REST endpoints.
   String get normalizedDatabaseUrl {
-    var u = databaseUrl.trim();
+    var u = databaseUrl.replaceAll(RegExp(r'\s+'), '').trim();
     if (u.isEmpty) return '';
     if (!u.startsWith('http://') && !u.startsWith('https://')) {
       u = 'https://$u';
+    }
+    final parsed = Uri.tryParse(u);
+    if (parsed != null && parsed.host.isNotEmpty) {
+      final host = parsed.host.toLowerCase();
+      final isRtdbHost =
+          host.endsWith('.firebasedatabase.app') ||
+          host.endsWith('.firebaseio.com');
+      if (isRtdbHost) {
+        final portPart = parsed.hasPort ? ':${parsed.port}' : '';
+        return '${parsed.scheme}://${parsed.host}$portPart';
+      }
     }
     while (u.endsWith('/')) {
       u = u.substring(0, u.length - 1);
@@ -1067,12 +1267,16 @@ class SyncConfig {
     String? databaseUrl,
     String? syncKey,
     int? lastSyncedMs,
+    String? deviceName,
+    String? lastSyncedDeviceName,
   }) {
     return SyncConfig(
       enabled: enabled ?? this.enabled,
       databaseUrl: databaseUrl ?? this.databaseUrl,
       syncKey: syncKey ?? this.syncKey,
       lastSyncedMs: lastSyncedMs ?? this.lastSyncedMs,
+      deviceName: deviceName ?? this.deviceName,
+      lastSyncedDeviceName: lastSyncedDeviceName ?? this.lastSyncedDeviceName,
     );
   }
 
@@ -1081,6 +1285,8 @@ class SyncConfig {
     'databaseUrl': databaseUrl,
     'syncKey': syncKey,
     'lastSyncedMs': lastSyncedMs,
+    'deviceName': deviceName,
+    'lastSyncedDeviceName': lastSyncedDeviceName,
   };
 
   factory SyncConfig.fromJson(Map<String, dynamic> json) {
@@ -1089,6 +1295,8 @@ class SyncConfig {
       databaseUrl: json['databaseUrl'] as String? ?? '',
       syncKey: json['syncKey'] as String? ?? '',
       lastSyncedMs: (json['lastSyncedMs'] as num?)?.toInt() ?? 0,
+      deviceName: json['deviceName'] as String? ?? '',
+      lastSyncedDeviceName: json['lastSyncedDeviceName'] as String? ?? '',
     );
   }
 }
@@ -1105,6 +1313,7 @@ class VaultSnapshot {
     this.customCategories = const [],
     this.customBudgets = const {},
     this.debts = const [],
+    this.quickTemplates = const [],
     this.deletedIds = const {},
     this.updatedAtMs = 0,
   });
@@ -1118,6 +1327,7 @@ class VaultSnapshot {
   final List<CustomCategory> customCategories;
   final Map<String, int> customBudgets;
   final List<DebtRecord> debts;
+  final List<QuickTemplate> quickTemplates;
   final Map<String, int> deletedIds;
   final int updatedAtMs;
 
@@ -1131,6 +1341,7 @@ class VaultSnapshot {
     List<CustomCategory>? customCategories,
     Map<String, int>? customBudgets,
     List<DebtRecord>? debts,
+    List<QuickTemplate>? quickTemplates,
     Map<String, int>? deletedIds,
     int? updatedAtMs,
   }) {
@@ -1144,13 +1355,14 @@ class VaultSnapshot {
       customCategories: customCategories ?? this.customCategories,
       customBudgets: customBudgets ?? this.customBudgets,
       debts: debts ?? this.debts,
+      quickTemplates: quickTemplates ?? this.quickTemplates,
       deletedIds: deletedIds ?? this.deletedIds,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'version': 4,
+    'version': 5,
     'updatedAtMs': updatedAtMs,
     'deletedIds': deletedIds,
     'wallets': wallets.map((w) => w.toJson()).toList(),
@@ -1161,6 +1373,7 @@ class VaultSnapshot {
     'recurringBills': recurringBills.map((r) => r.toJson()).toList(),
     'customCategories': customCategories.map((c) => c.toJson()).toList(),
     'debts': debts.map((d) => d.toJson()).toList(),
+    'quickTemplates': quickTemplates.map((t) => t.toJson()).toList(),
     'settings': settings.toJson(),
   };
 
@@ -1203,6 +1416,9 @@ class VaultSnapshot {
           .toList(),
       debts: (json['debts'] as List<dynamic>? ?? const [])
           .map((e) => DebtRecord.fromJson(e as Map<String, dynamic>))
+          .toList(),
+      quickTemplates: (json['quickTemplates'] as List<dynamic>? ?? const [])
+          .map((e) => QuickTemplate.fromJson(e as Map<String, dynamic>))
           .toList(),
       settings: AppSettings.fromJson(
         json['settings'] as Map<String, dynamic>? ?? {},
