@@ -51,7 +51,9 @@ class AddTransactionSheet extends StatefulWidget {
   State<AddTransactionSheet> createState() => _AddTransactionSheetState();
 }
 
-class _AddTransactionSheetState extends State<AddTransactionSheet> {
+class _AddTransactionSheetState extends State<AddTransactionSheet>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _enterCtrl;
   late TransactionType _type;
   late String _categoryKey;
   late String _walletId;
@@ -73,6 +75,10 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
   @override
   void initState() {
     super.initState();
+    _enterCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 340),
+    )..forward();
     _type = widget.initialType == TransactionType.income
         ? TransactionType.income
         : TransactionType.expense;
@@ -104,6 +110,7 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
 
   @override
   void dispose() {
+    _enterCtrl.dispose();
     _noteCtrl.dispose();
     _smartCtrl.dispose();
     _smartFocus.dispose();
@@ -418,269 +425,371 @@ class _AddTransactionSheetState extends State<AddTransactionSheet> {
               .join(' + ')
         : '';
 
-    return Transform.translate(
-      offset: Offset(0, _dragOffsetY),
-      child: Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.92,
-        ),
-        decoration: BoxDecoration(
-          color: p.card,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x66000000),
-              blurRadius: 48,
-              offset: Offset(0, -14),
-            ),
-          ],
-        ),
+    final kbInset = MediaQuery.viewInsetsOf(context).bottom;
+
+    return SizedBox.expand(
+      child: ColoredBox(
+        color: p.card,
         child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              4,
-              20,
-              MediaQuery.viewInsetsOf(context).bottom + 18,
-            ),
+          child: AnimatedBuilder(
+            animation: _enterCtrl,
+            builder: (context, child) {
+              final tHeader = Curves.easeOutCubic.transform(
+                (_enterCtrl.value / 0.6).clamp(0.0, 1.0),
+              );
+              final tHero = Curves.easeOutBack.transform(
+                ((_enterCtrl.value - 0.08) / 0.68).clamp(0.0, 1.0),
+              );
+              final tBody = Curves.easeOutCubic.transform(
+                ((_enterCtrl.value - 0.14) / 0.86).clamp(0.0, 1.0),
+              );
+
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  return Transform.translate(
+                    offset: Offset(0, _dragOffsetY),
+                    child: SingleChildScrollView(
+                      physics: const BouncingScrollPhysics(
+                        parent: AlwaysScrollableScrollPhysics(),
+                      ),
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        isCompact ? 8 : 12,
+                        20,
+                        kbInset + (isCompact ? 12 : 18),
+                      ),
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          minHeight: (constraints.maxHeight -
+                                  kbInset -
+                                  (isCompact ? 20 : 30))
+                              .clamp(0.0, double.infinity),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            // Top section: Header + Smart Tools + Hero Amount
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                // Swipe down on header to dismiss smoothly
+                                GestureDetector(
+                                  behavior: HitTestBehavior.translucent,
+                                  onVerticalDragUpdate: (d) {
+                                    setState(() {
+                                      _dragOffsetY =
+                                          (_dragOffsetY + d.delta.dy).clamp(
+                                            0.0,
+                                            320.0,
+                                          );
+                                    });
+                                  },
+                                  onVerticalDragEnd: (d) {
+                                    if (_dragOffsetY > 95 ||
+                                        (d.primaryVelocity ?? 0) > 650) {
+                                      widget.onDismissed();
+                                    } else {
+                                      setState(() => _dragOffsetY = 0);
+                                    }
+                                  },
+                                  child: Opacity(
+                                    opacity: tHeader,
+                                    child: Transform.translate(
+                                      offset: Offset(0, (1 - tHeader) * 10),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          GestureDetector(
+                                            onTap: () {
+                                              HapticFeedback.selectionClick();
+                                              widget.onDismissed();
+                                            },
+                                            child: Container(
+                                              width: isCompact ? 34 : 38,
+                                              height: isCompact ? 34 : 38,
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: p.cardSub,
+                                              ),
+                                              child: Icon(
+                                                CupertinoIcons.xmark,
+                                                size: 15,
+                                                color: p.text,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Flexible(
+                                            child: FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Container(
+                                                padding: const EdgeInsets.all(4),
+                                                decoration: BoxDecoration(
+                                                  color: p.cardSub,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        999,
+                                                      ),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    _typePill(
+                                                      p,
+                                                      'Chi tiêu',
+                                                      TransactionType.expense,
+                                                    ),
+                                                    _typePill(
+                                                      p,
+                                                      'Thu nhập',
+                                                      TransactionType.income,
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          GestureDetector(
+                                            onTap: () {
+                                              HapticFeedback.selectionClick();
+                                              setState(
+                                                () => _smartOpen = !_smartOpen,
+                                              );
+                                              if (_smartOpen) {
+                                                WidgetsBinding.instance
+                                                    .addPostFrameCallback((_) {
+                                                      if (mounted) {
+                                                        _smartFocus
+                                                            .requestFocus();
+                                                      }
+                                                    });
+                                              }
+                                            },
+                                            child: AnimatedContainer(
+                                              duration: const Duration(
+                                                milliseconds: 180,
+                                              ),
+                                              width: isCompact ? 34 : 38,
+                                              height: isCompact ? 34 : 38,
+                                              decoration: BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: _smartOpen
+                                                    ? p.accentSoft
+                                                    : p.cardSub,
+                                              ),
+                                              child: Icon(
+                                                CupertinoIcons.bolt_fill,
+                                                size: 15,
+                                                color: _smartOpen
+                                                    ? p.accent
+                                                    : p.muted,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+
+                                SizedBox(height: isCompact ? 10 : 14),
+
+                                // Lazy-Input Accessory Strip: Voice | Scan Receipt OCR | Paste SMS
+                                Opacity(
+                                  opacity: tHeader,
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: _smartToolPill(
+                                          p: p,
+                                          icon: CupertinoIcons.mic_fill,
+                                          label: 'Giọng nói',
+                                          onTap: _openVoiceOverlay,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: _smartToolPill(
+                                          p: p,
+                                          icon: _scanningReceipt
+                                              ? CupertinoIcons.hourglass
+                                              : CupertinoIcons.camera_viewfinder,
+                                          label: _receiptPath != null
+                                              ? 'Đã đính bill'
+                                              : 'Quét bill',
+                                          active: _receiptPath != null,
+                                          onTap: _showReceiptSourcePicker,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: _smartToolPill(
+                                          p: p,
+                                          icon: CupertinoIcons.doc_on_clipboard,
+                                          label: 'Dán SMS',
+                                          onTap: _pasteBankSms,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+
+                                // Collapsible Vietnamese Smart Input Bar
+                                AnimatedCrossFade(
+                                  duration: const Duration(milliseconds: 180),
+                                  crossFadeState: _smartOpen
+                                      ? CrossFadeState.showFirst
+                                      : CrossFadeState.showSecond,
+                                  firstChild: Container(
+                                    margin: const EdgeInsets.only(top: 10),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.cardSub,
+                                      borderRadius: BorderRadius.circular(18),
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          CupertinoIcons.bolt_fill,
+                                          size: 15,
+                                          color: p.accent,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: TextField(
+                                            controller: _smartCtrl,
+                                            focusNode: _smartFocus,
+                                            onChanged: _onSmartChanged,
+                                            onSubmitted: (_) => _save(),
+                                            style: p.textStyle(size: 13),
+                                            decoration: InputDecoration(
+                                              isDense: true,
+                                              border: InputBorder.none,
+                                              hintText:
+                                                  'Gõ nhanh: cà phê highlands 55k...',
+                                              hintStyle: p.textStyle(
+                                                size: 13,
+                                                color: p.muted,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  secondChild: const SizedBox.shrink(),
+                                ),
+                              ],
+                            ),
+
+                            // 2. Hero Amount Focus Area (breathes naturally in full-screen!)
+                            Opacity(
+                              opacity: tHeader,
+                              child: Transform.scale(
+                                scale: 0.90 + 0.10 * tHero,
+                                child: Padding(
+                                  padding: EdgeInsets.symmetric(
+                                    vertical: isCompact ? 8 : 18,
+                                  ),
+                                  child: Column(
+                                    children: [
+                                      SizedBox(
+                                        height: 16,
+                                        child: Text(
+                                          formulaText,
+                                          style: p.textStyle(
+                                            size: 12,
+                                            color: p.muted,
+                                            tabular: true,
+                                          ),
+                                        ),
+                                      ),
+                                      TweenAnimationBuilder<double>(
+                                        key: ValueKey(_amtPopTick),
+                                        tween: Tween(begin: 1.045, end: 1.0),
+                                        duration: const Duration(
+                                          milliseconds: 145,
+                                        ),
+                                        curve: Curves.easeOutQuart,
+                                        builder: (context, sc, inner) =>
+                                            Transform.scale(
+                                              scale: sc,
+                                              child: inner,
+                                            ),
+                                        child: Text.rich(
+                                          TextSpan(
+                                            children: [
+                                              if (amount > 0)
+                                                TextSpan(
+                                                  text: isExp ? '−' : '+',
+                                                  style: p.textStyle(
+                                                    size: isCompact ? 28 : 34,
+                                                    weight: FontWeight.w600,
+                                                    color: isExp
+                                                        ? p.muted
+                                                        : p.pos,
+                                                  ),
+                                                ),
+                                              TextSpan(
+                                                text: VnFormat.vnd(amount),
+                                                style: p.textStyle(
+                                                  size: isCompact ? 38 : 48,
+                                                  weight: FontWeight.w700,
+                                                  letterSpacing: -1.5,
+                                                  height: 1.05,
+                                                  color: isExp
+                                                      ? p.text
+                                                      : (amount > 0
+                                                            ? p.pos
+                                                            : p.text),
+                                                  tabular: true,
+                                                ),
+                                              ),
+                                              TextSpan(
+                                                text: ' ₫',
+                                                style: p.textStyle(
+                                                  size: isCompact ? 20 : 24,
+                                                  weight: FontWeight.w500,
+                                                  color: p.muted,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+
+                            // Bottom anchored section: Card + Quick Chips + Tactile Keypad + CTA
+                            Opacity(
+                              opacity: tBody,
+                              child: Transform.translate(
+                                offset: Offset(0, (1 - tBody) * 16),
+                                child: child,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onVerticalDragUpdate: (d) {
-                    setState(() {
-                      _dragOffsetY = (_dragOffsetY + d.delta.dy).clamp(
-                        0.0,
-                        420.0,
-                      );
-                    });
-                  },
-                  onVerticalDragEnd: (d) {
-                    if (_dragOffsetY > 95 ||
-                        (d.primaryVelocity ?? 0) > 650) {
-                      widget.onDismissed();
-                    } else {
-                      setState(() => _dragOffsetY = 0);
-                    }
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Center(
-                      child: Container(
-                        width: 40,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: p.text.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-
-                // 1. Clean Header: Close | Expense/Income | Smart/Voice/OCR shortcuts
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    GestureDetector(
-                      onTap: widget.onDismissed,
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: p.cardSub,
-                        ),
-                        child: Icon(
-                          CupertinoIcons.xmark,
-                          size: 15,
-                          color: p.muted,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.all(4),
-                      decoration: BoxDecoration(
-                        color: p.cardSub,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _typePill(p, 'Chi tiêu', TransactionType.expense),
-                          _typePill(p, 'Thu nhập', TransactionType.income),
-                        ],
-                      ),
-                    ),
-                    GestureDetector(
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        setState(() => _smartOpen = !_smartOpen);
-                        if (_smartOpen) {
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted) _smartFocus.requestFocus();
-                          });
-                        }
-                      },
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: _smartOpen ? p.accentSoft : p.cardSub,
-                        ),
-                        child: Icon(
-                          CupertinoIcons.bolt_fill,
-                          size: 16,
-                          color: _smartOpen ? p.accent : p.muted,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-
-                const SizedBox(height: 10),
-
-                // Lazy-Input Accessory Strip: Voice | Scan Receipt OCR | Paste SMS
-                Row(
-                  children: [
-                    Expanded(
-                      child: _smartToolPill(
-                        p: p,
-                        icon: CupertinoIcons.mic_fill,
-                        label: 'Giọng nói',
-                        onTap: _openVoiceOverlay,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _smartToolPill(
-                        p: p,
-                        icon: _scanningReceipt
-                            ? CupertinoIcons.hourglass
-                            : CupertinoIcons.camera_viewfinder,
-                        label: _receiptPath != null ? 'Đã đính bill' : 'Quét bill',
-                        active: _receiptPath != null,
-                        onTap: _showReceiptSourcePicker,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _smartToolPill(
-                        p: p,
-                        icon: CupertinoIcons.doc_on_clipboard,
-                        label: 'Dán SMS',
-                        onTap: _pasteBankSms,
-                      ),
-                    ),
-                  ],
-                ),
-
-                // Collapsible Vietnamese Smart Input Bar
-                AnimatedCrossFade(
-                  duration: const Duration(milliseconds: 180),
-                  crossFadeState: _smartOpen
-                      ? CrossFadeState.showFirst
-                      : CrossFadeState.showSecond,
-                  firstChild: Container(
-                    margin: const EdgeInsets.only(top: 10),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.cardSub,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          CupertinoIcons.bolt_fill,
-                          size: 15,
-                          color: p.accent,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _smartCtrl,
-                            focusNode: _smartFocus,
-                            onChanged: _onSmartChanged,
-                            onSubmitted: (_) => _save(),
-                            style: p.textStyle(size: 13),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              border: InputBorder.none,
-                              hintText: 'Gõ nhanh: cà phê highlands 55k...',
-                              hintStyle: p.textStyle(size: 13, color: p.muted),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  secondChild: const SizedBox.shrink(),
-                ),
-
-                // 2. Hero Amount Focus Area (compact-aware for 4.7" iOS 15 screens)
-                Padding(
-                  padding: EdgeInsets.only(
-                    top: isCompact ? 6 : 12,
-                    bottom: isCompact ? 8 : 14,
-                  ),
-                  child: Column(
-                    children: [
-                      SizedBox(
-                        height: 15,
-                        child: Text(
-                          formulaText,
-                          style: p.textStyle(
-                            size: 11.5,
-                            color: p.muted,
-                            tabular: true,
-                          ),
-                        ),
-                      ),
-                      TweenAnimationBuilder<double>(
-                        key: ValueKey(_amtPopTick),
-                        tween: Tween(begin: 1.04, end: 1.0),
-                        duration: const Duration(milliseconds: 150),
-                        curve: Curves.easeOutQuart,
-                        builder: (context, sc, child) =>
-                            Transform.scale(scale: sc, child: child),
-                        child: Text.rich(
-                          TextSpan(
-                            children: [
-                              TextSpan(
-                                text: VnFormat.vnd(amount),
-                                style: p.textStyle(
-                                  size: isCompact ? 34 : 44,
-                                  weight: FontWeight.w700,
-                                  letterSpacing: -1.4,
-                                  height: 1.05,
-                                  tabular: true,
-                                ),
-                              ),
-                              TextSpan(
-                                text: ' ₫',
-                                style: p.textStyle(
-                                  size: isCompact ? 18 : 22,
-                                  weight: FontWeight.w500,
-                                  color: p.muted,
-                                ),
-                              ),
-                            ],
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
                 // 3. ONE Unified iOS Grouped Inset Card (Category | Wallet | Date | Note)
                 Container(
                   decoration: BoxDecoration(

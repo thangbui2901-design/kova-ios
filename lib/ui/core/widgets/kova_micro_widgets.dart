@@ -525,8 +525,9 @@ class KovaDynamicToast extends StatelessWidget {
   }
 }
 
-/// Borderless elevated circular icon button used in headers and Home quick actions.
-class KovaCircleButton extends StatelessWidget {
+/// Borderless elevated circular icon button with tactile spring press,
+/// halo pulse feedback, and smooth icon morphing.
+class KovaCircleButton extends StatefulWidget {
   const KovaCircleButton({
     super.key,
     required this.icon,
@@ -535,6 +536,7 @@ class KovaCircleButton extends StatelessWidget {
     this.color,
     this.backgroundColor,
     this.tooltip,
+    this.active = false,
   });
 
   final IconData icon;
@@ -543,25 +545,119 @@ class KovaCircleButton extends StatelessWidget {
   final Color? color;
   final Color? backgroundColor;
   final String? tooltip;
+  final bool active;
+
+  @override
+  State<KovaCircleButton> createState() => _KovaCircleButtonState();
+}
+
+class _KovaCircleButtonState extends State<KovaCircleButton>
+    with SingleTickerProviderStateMixin {
+  bool _down = false;
+  late final AnimationController _pulseCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+    );
+  }
+
+  @override
+  void dispose() {
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
+    final tint = widget.color ?? (widget.active ? p.accent : p.text);
+    final bg =
+        widget.backgroundColor ?? (widget.active ? p.accentSoft : p.card);
+
     final btn = GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: size,
-        height: size,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: backgroundColor ?? p.card,
-          boxShadow: p.elevBtn,
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapUp: (_) {
+        setState(() => _down = false);
+        _pulseCtrl.forward(from: 0);
+        widget.onTap();
+      },
+      onTapCancel: () => setState(() => _down = false),
+      child: SizedBox(
+        width: widget.size,
+        height: widget.size,
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            // Expanding translucent tap ring burst
+            AnimatedBuilder(
+              animation: _pulseCtrl,
+              builder: (context, _) {
+                if (!_pulseCtrl.isAnimating && _pulseCtrl.value == 0) {
+                  return const SizedBox.shrink();
+                }
+                final t = Curves.easeOutCubic.transform(_pulseCtrl.value);
+                final alpha = (1.0 - t) * 0.34;
+                return IgnorePointer(
+                  child: Transform.scale(
+                    scale: 1.0 + 0.42 * t,
+                    child: Container(
+                      width: widget.size,
+                      height: widget.size,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: tint.withValues(alpha: alpha),
+                          width: 2.0 * (1.0 - t * 0.5),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            AnimatedScale(
+              duration: const Duration(milliseconds: 115),
+              curve: Curves.easeOutCubic,
+              scale: _down ? 0.86 : 1.0,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                width: widget.size,
+                height: widget.size,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: bg,
+                  boxShadow: p.elevBtn,
+                ),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  switchInCurve: Curves.easeOutBack,
+                  switchOutCurve: Curves.easeInCubic,
+                  transitionBuilder: (child, anim) => ScaleTransition(
+                    scale: Tween<double>(begin: 0.72, end: 1.0).animate(anim),
+                    child: FadeTransition(opacity: anim, child: child),
+                  ),
+                  child: Icon(
+                    widget.icon,
+                    key: ValueKey(widget.icon.codePoint),
+                    size: widget.size * 0.48,
+                    color: tint,
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
-        child: Icon(icon, size: size * 0.48, color: color ?? p.text),
       ),
     );
-    if (tooltip != null) {
-      return Tooltip(message: tooltip!, child: btn);
+    if (widget.tooltip != null) {
+      return Tooltip(message: widget.tooltip!, child: btn);
     }
     return btn;
   }

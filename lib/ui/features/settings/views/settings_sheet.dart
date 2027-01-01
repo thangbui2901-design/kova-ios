@@ -50,10 +50,15 @@ class SettingsSheet extends StatefulWidget {
 class _SettingsSheetState extends State<SettingsSheet> {
   _SettingsPage _page = _SettingsPage.main;
   _SettingsPage _returnPage = _SettingsPage.main;
+  bool _isForwardNav = true;
   bool _confirmWipe = false;
+
+  final _scrollCtrl = ScrollController();
 
   // Root Settings live search state
   final _searchCtrl = TextEditingController();
+  final _searchFocus = FocusNode();
+  bool _searchFocused = false;
   String _searchQuery = '';
 
   // Profile state
@@ -87,7 +92,23 @@ class _SettingsSheetState extends State<SettingsSheet> {
   String? _syncLocalError;
 
   @override
+  void initState() {
+    super.initState();
+    _searchFocus.addListener(_onSearchFocusChanged);
+  }
+
+  void _onSearchFocusChanged() {
+    if (!mounted) return;
+    if (_searchFocused != _searchFocus.hasFocus) {
+      setState(() => _searchFocused = _searchFocus.hasFocus);
+    }
+  }
+
+  @override
   void dispose() {
+    _scrollCtrl.dispose();
+    _searchFocus.removeListener(_onSearchFocusChanged);
+    _searchFocus.dispose();
     _searchCtrl.dispose();
     _ownerNameCtrl.dispose();
     _oldPassCtrl.dispose();
@@ -102,9 +123,30 @@ class _SettingsSheetState extends State<SettingsSheet> {
     super.dispose();
   }
 
+  int _pageDepth(_SettingsPage page) => switch (page) {
+    _SettingsPage.main => 0,
+    _SettingsPage.account ||
+    _SettingsPage.appearance ||
+    _SettingsPage.cloudSync ||
+    _SettingsPage.categories ||
+    _SettingsPage.shortcuts ||
+    _SettingsPage.reminder ||
+    _SettingsPage.autoLock ||
+    _SettingsPage.security => 1,
+    _SettingsPage.editProfile ||
+    _SettingsPage.changePassword ||
+    _SettingsPage.exportBackup ||
+    _SettingsPage.importBackup => 2,
+  };
+
   void _openSubPage(_SettingsPage next, {_SettingsPage? backTo}) {
     HapticFeedback.selectionClick();
+    if (_searchFocus.hasFocus) {
+      _searchFocus.unfocus();
+    }
+    final goingForward = _pageDepth(next) >= _pageDepth(_page) && next != _SettingsPage.main;
     setState(() {
+      _isForwardNav = goingForward;
       if (backTo != null) {
         _returnPage = backTo;
       } else if (next == _SettingsPage.main) {
@@ -133,6 +175,9 @@ class _SettingsSheetState extends State<SettingsSheet> {
       _importPayloadCtrl.clear();
       _importKeyCtrl.clear();
     });
+    if (_scrollCtrl.hasClients && _scrollCtrl.offset > 0) {
+      _scrollCtrl.jumpTo(0);
+    }
   }
 
   Future<void> _openAvatarPickerModal() async {
@@ -219,76 +264,82 @@ class _SettingsSheetState extends State<SettingsSheet> {
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
     final iosBg = widget.viewModel.settings.isOledBlack
         ? const Color(0xFF000000)
         : (p.isDark ? const Color(0xFF08090D) : const Color(0xFFF2F2F7));
     final isMain = _page == _SettingsPage.main;
 
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(context).height * 0.93,
-      ),
-      decoration: BoxDecoration(
+    return SizedBox.expand(
+      child: ColoredBox(
         color: iosBg,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x56000000),
-            blurRadius: 42,
-            offset: Offset(0, -12),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),
         child: SafeArea(
-          top: false,
+          bottom: false,
           child: Stack(
             children: [
+              // Full-height scrollable Settings canvas with buttery iOS push/pop
               SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
+                controller: _scrollCtrl,
+                physics: const BouncingScrollPhysics(
+                  parent: AlwaysScrollableScrollPhysics(),
+                ),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: EdgeInsets.fromLTRB(
                   16,
-                  10,
+                  8,
                   16,
-                  bottomInset + (isMain ? 88 : 28),
+                  bottomInset + safeBottom + (isMain ? 92 : 32),
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4.5,
-                        margin: const EdgeInsets.only(bottom: 10),
-                        decoration: BoxDecoration(
-                          color: p.text.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  reverseDuration: const Duration(milliseconds: 165),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  layoutBuilder: (currentChild, previousChildren) {
+                    return Stack(
+                      alignment: Alignment.topCenter,
+                      children: [
+                        ...previousChildren,
+                        ?currentChild,
+                      ],
+                    );
+                  },
+                  transitionBuilder: (child, animation) {
+                    final isIncoming = child.key == ValueKey(_page);
+                    final dx = isIncoming
+                        ? (_isForwardNav ? 0.16 : -0.10)
+                        : (_isForwardNav ? -0.08 : 0.14);
+                    return FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: Offset(dx, 0),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
                       ),
-                    ),
-                    AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 210),
-                      switchInCurve: Curves.easeOutQuart,
-                      child: switch (_page) {
-                        _SettingsPage.main => _buildMainView(p),
-                        _SettingsPage.account => _buildAccountView(p),
-                        _SettingsPage.security => _buildSecurityView(p),
-                        _SettingsPage.appearance => _buildAppearanceView(p),
-                        _SettingsPage.reminder => _buildReminderView(p),
-                        _SettingsPage.autoLock => _buildAutoLockView(p),
-                        _SettingsPage.editProfile => _buildEditProfileView(p),
-                        _SettingsPage.categories => _buildCategoriesView(p),
-                        _SettingsPage.shortcuts => _buildShortcutsView(p),
-                        _SettingsPage.cloudSync => _buildCloudSyncView(p),
-                        _SettingsPage.changePassword =>
-                          _buildChangePasswordView(p),
-                        _SettingsPage.exportBackup => _buildExportBackupView(p),
-                        _SettingsPage.importBackup => _buildImportBackupView(p),
-                      },
-                    ),
-                  ],
+                    );
+                  },
+                  child: RepaintBoundary(
+                    key: ValueKey(_page),
+                    child: switch (_page) {
+                      _SettingsPage.main => _buildMainView(p),
+                      _SettingsPage.account => _buildAccountView(p),
+                      _SettingsPage.security => _buildSecurityView(p),
+                      _SettingsPage.appearance => _buildAppearanceView(p),
+                      _SettingsPage.reminder => _buildReminderView(p),
+                      _SettingsPage.autoLock => _buildAutoLockView(p),
+                      _SettingsPage.editProfile => _buildEditProfileView(p),
+                      _SettingsPage.categories => _buildCategoriesView(p),
+                      _SettingsPage.shortcuts => _buildShortcutsView(p),
+                      _SettingsPage.cloudSync => _buildCloudSyncView(p),
+                      _SettingsPage.changePassword =>
+                        _buildChangePasswordView(p),
+                      _SettingsPage.exportBackup => _buildExportBackupView(p),
+                      _SettingsPage.importBackup => _buildImportBackupView(p),
+                    },
+                  ),
                 ),
               ),
 
@@ -298,87 +349,199 @@ class _SettingsSheetState extends State<SettingsSheet> {
                   left: 0,
                   right: 0,
                   bottom: bottomInset,
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [
-                          iosBg.withValues(alpha: 0.96),
-                          iosBg.withValues(alpha: 0.82),
-                          iosBg.withValues(alpha: 0.0),
-                        ],
+                  child: RepaintBoundary(
+                    child: Container(
+                      padding: EdgeInsets.fromLTRB(
+                        16,
+                        12,
+                        16,
+                        (bottomInset > 0 ? 12 : safeBottom + 14),
                       ),
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(999),
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-                        child: Container(
-                          height: 46,
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          decoration: BoxDecoration(
-                            color: p.isDark
-                                ? const Color(0xBF222226)
-                                : const Color(0xCCFFFFFF),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: p.isDark
-                                  ? Colors.white.withValues(alpha: 0.14)
-                                  : Colors.white.withValues(alpha: 0.92),
-                              width: 0.8,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(
-                                  alpha: p.isDark ? 0.45 : 0.10,
-                                ),
-                                blurRadius: 22,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                CupertinoIcons.search,
-                                size: 17,
-                                color: p.muted,
-                              ),
-                              const SizedBox(width: 9),
-                              Expanded(
-                                child: TextField(
-                                  controller: _searchCtrl,
-                                  onChanged: (v) =>
-                                      setState(() => _searchQuery = v),
-                                  style: p.textStyle(size: 15.5),
-                                  decoration: InputDecoration(
-                                    isDense: true,
-                                    border: InputBorder.none,
-                                    hintText: 'Tìm kiếm',
-                                    hintStyle: p.textStyle(
-                                      size: 15.5,
-                                      color: p.muted,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          colors: [
+                            iosBg.withValues(alpha: 0.96),
+                            iosBg.withValues(alpha: 0.80),
+                            iosBg.withValues(alpha: 0.0),
+                          ],
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: AnimatedScale(
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
+                              scale: _searchFocused ? 1.012 : 1.0,
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: BackdropFilter(
+                                  filter: ImageFilter.blur(
+                                    sigmaX: 20,
+                                    sigmaY: 20,
+                                  ),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 220),
+                                    curve: Curves.easeOutCubic,
+                                    height: 46,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.isDark
+                                          ? (_searchFocused
+                                                ? const Color(0xD928282E)
+                                                : const Color(0xBF222226))
+                                          : (_searchFocused
+                                                ? const Color(0xECFFFFFF)
+                                                : const Color(0xCCFFFFFF)),
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: _searchFocused
+                                            ? _iosBlue(p).withValues(alpha: 0.55)
+                                            : (p.isDark
+                                                  ? Colors.white.withValues(
+                                                      alpha: 0.14,
+                                                    )
+                                                  : Colors.white.withValues(
+                                                      alpha: 0.92,
+                                                    )),
+                                        width: _searchFocused ? 1.1 : 0.8,
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: _searchFocused
+                                              ? _iosBlue(
+                                                  p,
+                                                ).withValues(alpha: 0.16)
+                                              : Colors.black.withValues(
+                                                  alpha: p.isDark ? 0.42 : 0.10,
+                                                ),
+                                          blurRadius: _searchFocused ? 24 : 20,
+                                          offset: const Offset(0, 6),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        AnimatedScale(
+                                          duration: const Duration(
+                                            milliseconds: 200,
+                                          ),
+                                          curve: Curves.easeOutBack,
+                                          scale: _searchFocused ? 1.10 : 1.0,
+                                          child: Icon(
+                                            CupertinoIcons.search,
+                                            size: 17,
+                                            color: _searchFocused
+                                                ? _iosBlue(p)
+                                                : p.muted,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 9),
+                                        Expanded(
+                                          child: TextField(
+                                            controller: _searchCtrl,
+                                            focusNode: _searchFocus,
+                                            onChanged: (v) => setState(
+                                              () => _searchQuery = v,
+                                            ),
+                                            style: p.textStyle(size: 15.5),
+                                            decoration: InputDecoration(
+                                              isDense: true,
+                                              border: InputBorder.none,
+                                              hintText: 'Tìm kiếm',
+                                              hintStyle: p.textStyle(
+                                                size: 15.5,
+                                                color: p.muted,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        AnimatedSwitcher(
+                                          duration: const Duration(
+                                            milliseconds: 160,
+                                          ),
+                                          transitionBuilder: (c, a) =>
+                                              ScaleTransition(
+                                                scale: a,
+                                                child: FadeTransition(
+                                                  opacity: a,
+                                                  child: c,
+                                                ),
+                                              ),
+                                          child: _searchQuery.isNotEmpty
+                                              ? GestureDetector(
+                                                  key: const ValueKey(
+                                                    'clear_q',
+                                                  ),
+                                                  onTap: () {
+                                                    HapticFeedback.selectionClick();
+                                                    _searchCtrl.clear();
+                                                    setState(
+                                                      () => _searchQuery = '',
+                                                    );
+                                                  },
+                                                  child: Icon(
+                                                    CupertinoIcons
+                                                        .xmark_circle_fill,
+                                                    size: 17,
+                                                    color: p.muted,
+                                                  ),
+                                                )
+                                              : const SizedBox.shrink(
+                                                  key: ValueKey('no_q'),
+                                                ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
                               ),
-                              if (_searchQuery.isNotEmpty)
-                                GestureDetector(
-                                  onTap: () {
-                                    _searchCtrl.clear();
-                                    setState(() => _searchQuery = '');
-                                  },
-                                  child: Icon(
-                                    CupertinoIcons.xmark_circle_fill,
-                                    size: 17,
-                                    color: p.muted,
-                                  ),
-                                ),
-                            ],
+                            ),
                           ),
-                        ),
+                          AnimatedSize(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            child: (_searchFocused || _searchQuery.isNotEmpty)
+                                ? Padding(
+                                    padding: const EdgeInsets.only(left: 10),
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        _searchCtrl.clear();
+                                        _searchFocus.unfocus();
+                                        setState(() => _searchQuery = '');
+                                      },
+                                      child: Container(
+                                        height: 44,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: _iosCardColor(p),
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                        ),
+                                        child: Center(
+                                          child: Text(
+                                            'Hủy',
+                                            style: p.textStyle(
+                                              size: 14.5,
+                                              weight: FontWeight.w600,
+                                              color: _iosBlue(p),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -423,52 +586,20 @@ class _SettingsSheetState extends State<SettingsSheet> {
     );
   }
 
-  /// Floating circular iOS 27 Liquid Glass navigation button (`<` or `×`).
+  /// Hardware-cheap tactile iOS 27 Liquid Glass circular button (`<` or `×`).
+  /// Uses specular rim + layered translucent gradient instead of per-button
+  /// BackdropFilter so Settings transitions stay locked at 60/120fps.
   Widget _glassCircleButton({
     required KovaPalette p,
     required IconData icon,
     required VoidCallback onTap,
     double iconSize = 16,
   }) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: Container(
-        width: 38,
-        height: 38,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: p.isDark ? 0.42 : 0.10),
-              blurRadius: 16,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        child: ClipOval(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-            child: Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: p.isDark
-                    ? const Color(0xBF242428)
-                    : const Color(0xD9FFFFFF),
-                border: Border.all(
-                  color: p.isDark
-                      ? Colors.white.withValues(alpha: 0.15)
-                      : Colors.white.withValues(alpha: 0.94),
-                  width: 0.75,
-                ),
-              ),
-              child: Icon(icon, size: iconSize, color: p.text),
-            ),
-          ),
-        ),
-      ),
+    return _TactileGlassCircleButton(
+      p: p,
+      icon: icon,
+      iconSize: iconSize,
+      onTap: onTap,
     );
   }
 
@@ -3719,6 +3850,77 @@ class _AvatarPickerSheetState extends State<_AvatarPickerSheet> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Tactile, zero-blur-jank circular Liquid Glass navigation button (`<` / `×`).
+class _TactileGlassCircleButton extends StatefulWidget {
+  const _TactileGlassCircleButton({
+    required this.p,
+    required this.icon,
+    required this.iconSize,
+    required this.onTap,
+  });
+
+  final KovaPalette p;
+  final IconData icon;
+  final double iconSize;
+  final VoidCallback onTap;
+
+  @override
+  State<_TactileGlassCircleButton> createState() =>
+      _TactileGlassCircleButtonState();
+}
+
+class _TactileGlassCircleButtonState extends State<_TactileGlassCircleButton> {
+  bool _down = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.p;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapUp: (_) {
+        setState(() => _down = false);
+        HapticFeedback.selectionClick();
+        widget.onTap();
+      },
+      onTapCancel: () => setState(() => _down = false),
+      child: AnimatedScale(
+        duration: const Duration(milliseconds: 110),
+        curve: Curves.easeOutCubic,
+        scale: _down ? 0.88 : 1.0,
+        child: Container(
+          width: 38,
+          height: 38,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: p.isDark
+                  ? const [Color(0xEB2E2E34), Color(0xD91E1E22)]
+                  : const [Color(0xFAFFFFFF), Color(0xEBEEF1F6)],
+            ),
+            border: Border.all(
+              color: p.isDark
+                  ? Colors.white.withValues(alpha: 0.14)
+                  : Colors.white.withValues(alpha: 0.96),
+              width: 0.85,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: p.isDark ? 0.36 : 0.08),
+                blurRadius: 12,
+                offset: const Offset(0, 3),
+              ),
+            ],
+          ),
+          child: Icon(widget.icon, size: widget.iconSize, color: p.text),
         ),
       ),
     );

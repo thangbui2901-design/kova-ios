@@ -248,29 +248,19 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
             ),
           ),
           SizedBox(width: isCompact ? 8 : 10),
-          // Detached borderless frosted glass '+' circle (long-press -> Voice!)
-          GestureDetector(
-            onTap: () {
-              HapticFeedback.lightImpact();
-              widget.onTapAdd();
-            },
-            onLongPress: widget.onLongPressAdd == null
-                ? null
-                : () {
-                    HapticFeedback.heavyImpact();
-                    widget.onLongPressAdd!();
-                  },
-            child: _GlassShell(
+          // Detached borderless frosted glass '+' circle with spring spin + pulse!
+          _AnimatedDockPlusButton(
+            size: barHeight,
+            iconSize: isCompact ? 18 : 20,
+            color: p.accent,
+            onTap: widget.onTapAdd,
+            onLongPress: widget.onLongPressAdd,
+            shellBuilder: (child) => _GlassShell(
               height: barHeight,
               width: barHeight,
               radius: 999,
               palette: p,
-              child: Center(
-                child: CustomPaint(
-                  size: Size(isCompact ? 18 : 20, isCompact ? 18 : 20),
-                  painter: _DelicatePlusPainter(color: p.accent),
-                ),
-              ),
+              child: child,
             ),
           ),
         ],
@@ -291,30 +281,20 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
               _nativeTab(p, 1),
               Expanded(
                 child: Center(
-                  child: GestureDetector(
-                    onTap: () {
-                      HapticFeedback.lightImpact();
-                      widget.onTapAdd();
-                    },
-                    onLongPress: widget.onLongPressAdd == null
-                        ? null
-                        : () {
-                            HapticFeedback.heavyImpact();
-                            widget.onLongPressAdd!();
-                          },
-                    child: Container(
+                  child: _AnimatedDockPlusButton(
+                    size: 42,
+                    iconSize: 19,
+                    color: p.accent,
+                    onTap: widget.onTapAdd,
+                    onLongPress: widget.onLongPressAdd,
+                    shellBuilder: (child) => Container(
                       width: 42,
                       height: 42,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: p.accentSoft,
                       ),
-                      child: Center(
-                        child: CustomPaint(
-                          size: const Size(19, 19),
-                          painter: _DelicatePlusPainter(color: p.accent),
-                        ),
-                      ),
+                      child: child,
                     ),
                   ),
                 ),
@@ -441,30 +421,20 @@ class _LiquidGlassDockState extends State<LiquidGlassDock> {
                   ),
                 ),
                 const SizedBox(width: 4),
-                GestureDetector(
-                  onTap: () {
-                    HapticFeedback.lightImpact();
-                    widget.onTapAdd();
-                  },
-                  onLongPress: widget.onLongPressAdd == null
-                      ? null
-                      : () {
-                          HapticFeedback.heavyImpact();
-                          widget.onLongPressAdd!();
-                        },
-                  child: Container(
+                _AnimatedDockPlusButton(
+                  size: isCompact ? 42 : 44,
+                  iconSize: 19,
+                  color: p.accent,
+                  onTap: widget.onTapAdd,
+                  onLongPress: widget.onLongPressAdd,
+                  shellBuilder: (child) => Container(
                     width: isCompact ? 42 : 44,
                     height: isCompact ? 42 : 44,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: p.accentSoft,
                     ),
-                    child: Center(
-                      child: CustomPaint(
-                        size: const Size(19, 19),
-                        painter: _DelicatePlusPainter(color: p.accent),
-                      ),
-                    ),
+                    child: child,
                   ),
                 ),
               ],
@@ -508,6 +478,135 @@ class _GlassShell extends StatelessWidget {
             color: palette.dockBg,
             child: child,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AnimatedDockPlusButton extends StatefulWidget {
+  const _AnimatedDockPlusButton({
+    required this.size,
+    required this.iconSize,
+    required this.color,
+    required this.onTap,
+    required this.shellBuilder,
+    this.onLongPress,
+  });
+
+  final double size;
+  final double iconSize;
+  final Color color;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final Widget Function(Widget child) shellBuilder;
+
+  @override
+  State<_AnimatedDockPlusButton> createState() =>
+      _AnimatedDockPlusButtonState();
+}
+
+class _AnimatedDockPlusButtonState extends State<_AnimatedDockPlusButton>
+    with SingleTickerProviderStateMixin {
+  bool _down = false;
+  late final AnimationController _spinBurstCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _spinBurstCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+  }
+
+  @override
+  void dispose() {
+    _spinBurstCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapUp: (_) {
+        setState(() => _down = false);
+        HapticFeedback.lightImpact();
+        _spinBurstCtrl.forward(from: 0);
+        widget.onTap();
+      },
+      onTapCancel: () => setState(() => _down = false),
+      onLongPress: widget.onLongPress == null
+          ? null
+          : () {
+              setState(() => _down = false);
+              HapticFeedback.heavyImpact();
+              _spinBurstCtrl.forward(from: 0);
+              widget.onLongPress!();
+            },
+      child: SizedBox(
+        width: widget.size,
+        height: widget.size,
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            // Expanding accent ring burst
+            AnimatedBuilder(
+              animation: _spinBurstCtrl,
+              builder: (context, _) {
+                if (!_spinBurstCtrl.isAnimating && _spinBurstCtrl.value == 0) {
+                  return const SizedBox.shrink();
+                }
+                final t = Curves.easeOutCubic.transform(_spinBurstCtrl.value);
+                return IgnorePointer(
+                  child: Transform.scale(
+                    scale: 1.0 + 0.44 * t,
+                    child: Container(
+                      width: widget.size,
+                      height: widget.size,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: widget.color.withValues(
+                            alpha: (1.0 - t) * 0.45,
+                          ),
+                          width: 2.2 * (1.0 - t * 0.5),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            AnimatedScale(
+              duration: const Duration(milliseconds: 110),
+              curve: Curves.easeOutCubic,
+              scale: _down ? 0.84 : 1.0,
+              child: widget.shellBuilder(
+                Center(
+                  child: AnimatedBuilder(
+                    animation: _spinBurstCtrl,
+                    builder: (context, child) {
+                      final turns =
+                          Curves.easeOutCubic.transform(_spinBurstCtrl.value) *
+                          0.25;
+                      return Transform.rotate(
+                        angle: turns * 3.1415926535 * 2,
+                        child: child,
+                      );
+                    },
+                    child: CustomPaint(
+                      size: Size(widget.iconSize, widget.iconSize),
+                      painter: _DelicatePlusPainter(color: widget.color),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

@@ -43,6 +43,7 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
 
   final TextEditingController _passCtrl = TextEditingController();
   final FocusNode _passFocus = FocusNode();
+  final ScrollController _loginScrollCtrl = ScrollController();
 
   bool _isLoginPhase = false;
   bool _isUnlocking = false;
@@ -229,6 +230,7 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
     _shakeCtrl.dispose();
     _passCtrl.dispose();
     _passFocus.dispose();
+    _loginScrollCtrl.dispose();
     super.dispose();
   }
 
@@ -255,6 +257,9 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
             final isCompact = height < 700 || width < 380;
             final safeTop = MediaQuery.paddingOf(context).top;
             final safeBottom = MediaQuery.paddingOf(context).bottom;
+            final kbInset = MediaQuery.viewInsetsOf(context).bottom;
+            final kbOpen = kbInset > 40;
+            final hideCardForKeyboard = kbOpen && (height - kbInset < 560);
 
             const logoCanvasSize = 156.0;
             final startLeft = (width - logoCanvasSize) / 2;
@@ -342,148 +347,199 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
 
                     // Phase 2 Login Content (Editorial Date + Greeting + 3D Metal Card + Banking Controls)
                     if (_isLoginPhase)
-                      SafeArea(
-                        child: SingleChildScrollView(
-                          physics: const ClampingScrollPhysics(),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minHeight: math.max(
-                                0.0,
-                                height - safeTop - safeBottom,
-                              ),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 24,
-                              ),
-                              child: Column(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Column(
+                      GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onTap: () => FocusScope.of(context).unfocus(),
+                        child: Padding(
+                          padding: EdgeInsets.only(bottom: kbInset),
+                          child: SafeArea(
+                            bottom: !kbOpen,
+                            child: SingleChildScrollView(
+                              controller: _loginScrollCtrl,
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              physics: const ClampingScrollPhysics(),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minHeight: math.max(
+                                    0.0,
+                                    height -
+                                        safeTop -
+                                        (kbOpen ? 0.0 : safeBottom) -
+                                        kbInset,
+                                  ),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 24,
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
-                                      // Top-right editorial date aligned cleanly with docked top-left logo
-                                      Opacity(
-                                        opacity: greetT,
-                                        child: SizedBox(
-                                          height: 68,
-                                          child: Align(
-                                            alignment: Alignment.centerRight,
-                                            child: Padding(
-                                              padding: const EdgeInsets.only(
-                                                top: 10,
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          // Top-right editorial date aligned cleanly with docked top-left logo
+                                          Opacity(
+                                            opacity: greetT,
+                                            child: SizedBox(
+                                              height: kbOpen ? 54 : 68,
+                                              child: Align(
+                                                alignment:
+                                                    Alignment.centerRight,
+                                                child: Padding(
+                                                  padding: EdgeInsets.only(
+                                                    top: kbOpen ? 4 : 10,
+                                                  ),
+                                                  child: Column(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment.end,
+                                                    children: [
+                                                      Text(
+                                                        weekday,
+                                                        style: p.textStyle(
+                                                          size: 11,
+                                                          weight:
+                                                              FontWeight.w600,
+                                                          color: p.muted
+                                                              .withValues(
+                                                                alpha: 0.72,
+                                                              ),
+                                                          letterSpacing: 1.8,
+                                                        ),
+                                                      ),
+                                                      const SizedBox(height: 1),
+                                                      Text(
+                                                        dayMonth,
+                                                        style: p.textStyle(
+                                                          size: 16,
+                                                          weight:
+                                                              FontWeight.w700,
+                                                          tabular: true,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+
+                                          SizedBox(height: kbOpen ? 4 : 10),
+
+                                          // Editorial Personal Greeting tightly paired beneath top-left logo
+                                          Opacity(
+                                            opacity: greetT,
+                                            child: Transform.translate(
+                                              offset: Offset(
+                                                0,
+                                                (1 - greetT) * 14,
                                               ),
                                               child: Column(
-                                                mainAxisSize: MainAxisSize.min,
                                                 crossAxisAlignment:
-                                                    CrossAxisAlignment.end,
+                                                    CrossAxisAlignment.start,
                                                 children: [
                                                   Text(
-                                                    weekday,
+                                                    greeting,
                                                     style: p.textStyle(
-                                                      size: 11,
-                                                      weight: FontWeight.w600,
-                                                      color: p.muted.withValues(
-                                                        alpha: 0.72,
-                                                      ),
-                                                      letterSpacing: 1.8,
+                                                      size: kbOpen ? 13.5 : 16,
+                                                      weight: FontWeight.w500,
+                                                      color: p.muted,
                                                     ),
                                                   ),
-                                                  const SizedBox(height: 1),
+                                                  const SizedBox(height: 2),
                                                   Text(
-                                                    dayMonth,
+                                                    ownerName,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
                                                     style: p.textStyle(
-                                                      size: 16,
+                                                      size: kbOpen
+                                                          ? 21
+                                                          : (isCompact
+                                                                ? 24
+                                                                : 29),
                                                       weight: FontWeight.w700,
-                                                      tabular: true,
+                                                      height: 1.15,
+                                                      letterSpacing: -0.5,
                                                     ),
                                                   ),
                                                 ],
                                               ),
                                             ),
                                           ),
-                                        ),
+                                        ],
                                       ),
 
-                                      const SizedBox(height: 10),
+                                      // Floating 3D Brushed Emerald & Gold Kova Metal Card
+                                      // Smoothly collapses when keyboard opens so password field is NEVER covered!
+                                      AnimatedSize(
+                                        duration: const Duration(
+                                          milliseconds: 200,
+                                        ),
+                                        curve: Curves.easeOutQuart,
+                                        alignment: Alignment.topCenter,
+                                        child: hideCardForKeyboard
+                                            ? const SizedBox.shrink()
+                                            : Opacity(
+                                                opacity: cardT,
+                                                child: Transform.translate(
+                                                  offset: Offset(
+                                                    0,
+                                                    (1 - cardT) * 24,
+                                                  ),
+                                                  child: Transform.scale(
+                                                    scale: 0.94 + 0.06 * cardT,
+                                                    child: Padding(
+                                                      padding:
+                                                          EdgeInsets.symmetric(
+                                                            vertical: isCompact
+                                                                ? 10
+                                                                : 18,
+                                                          ),
+                                                      child:
+                                                          _buildFloatingMetalCard(
+                                                            ownerName,
+                                                            math.max(
+                                                              240.0,
+                                                              width - 48.0,
+                                                            ),
+                                                            cardHeight:
+                                                                isCompact
+                                                                ? 168
+                                                                : 192,
+                                                            year: now.year,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                      ),
 
-                                      // Editorial Personal Greeting tightly paired beneath top-left logo
+                                      // Banking Controls (always visible right above the iOS keyboard)
                                       Opacity(
-                                        opacity: greetT,
+                                        opacity: ctrlT,
                                         child: Transform.translate(
-                                          offset: Offset(
-                                            0,
-                                            (1 - greetT) * 14,
-                                          ),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                greeting,
-                                                style: p.textStyle(
-                                                  size: 16,
-                                                  weight: FontWeight.w500,
-                                                  color: p.muted,
-                                                ),
-                                              ),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                ownerName,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: p.textStyle(
-                                                  size: isCompact ? 24 : 29,
-                                                  weight: FontWeight.w700,
-                                                  height: 1.15,
-                                                  letterSpacing: -0.5,
-                                                ),
-                                              ),
-                                            ],
+                                          offset: Offset(0, (1 - ctrlT) * 18),
+                                          child: Padding(
+                                            padding: EdgeInsets.only(
+                                              bottom: kbOpen
+                                                  ? 10
+                                                  : (isCompact ? 14 : 24),
+                                            ),
+                                            child: _buildBankingControls(p),
                                           ),
                                         ),
                                       ),
                                     ],
                                   ),
-
-                                  // Floating 3D Brushed Emerald & Gold Kova Metal Card
-                                  Opacity(
-                                    opacity: cardT,
-                                    child: Transform.translate(
-                                      offset: Offset(0, (1 - cardT) * 24),
-                                      child: Transform.scale(
-                                        scale: 0.94 + 0.06 * cardT,
-                                        child: Padding(
-                                          padding: EdgeInsets.symmetric(
-                                            vertical: isCompact ? 10 : 18,
-                                          ),
-                                          child: _buildFloatingMetalCard(
-                                            ownerName,
-                                            math.max(240.0, width - 48.0),
-                                            cardHeight: isCompact ? 168 : 192,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-
-                                  // Banking Controls
-                                  Opacity(
-                                    opacity: ctrlT,
-                                    child: Transform.translate(
-                                      offset: Offset(0, (1 - ctrlT) * 18),
-                                      child: Padding(
-                                        padding: EdgeInsets.only(
-                                          bottom: isCompact ? 14 : 24,
-                                        ),
-                                        child: _buildBankingControls(p),
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
@@ -558,6 +614,7 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
     String ownerName,
     double cardWidth, {
     double cardHeight = 192,
+    int year = 2027,
   }) {
     return RepaintBoundary(
       child: AnimatedBuilder(
@@ -826,7 +883,7 @@ class _SplashLockOverlayState extends State<SplashLockOverlay>
                                       ),
                                       const SizedBox(width: 8),
                                       Text(
-                                        '•••• 2026',
+                                        '•••• $year',
                                         style: TextStyle(
                                           color: Colors.white.withValues(
                                             alpha: 0.65,

@@ -503,9 +503,15 @@ class _KovaAppShellState extends State<KovaAppShell>
     );
   }
 
+  bool _isFullScreenModal(_ActiveModalType m) =>
+      m == _ActiveModalType.settings ||
+      m == _ActiveModalType.add ||
+      m == _ActiveModalType.monthlyRecap;
+
   /// Full-bleed edge-to-edge viewport — ZERO background shrinking or black gaps!
   Widget _buildPhoneViewport(KovaPalette p, KovaViewModel vm) {
-    final hasSheet = _modal != _ActiveModalType.none;
+    final hasFullScreen = _isFullScreenModal(_modal);
+    final hasBottomSheet = _modal != _ActiveModalType.none && !hasFullScreen;
 
     return ColoredBox(
       color: p.bg,
@@ -743,13 +749,13 @@ class _KovaAppShellState extends State<KovaAppShell>
             ),
           ),
 
-          // Full-bleed Smooth Scrim Backdrop (NO background shrink!)
+          // Full-bleed Smooth Scrim Backdrop for bottom sheets (NO background shrink!)
           IgnorePointer(
-            ignoring: !hasSheet,
+            ignoring: !hasBottomSheet,
             child: AnimatedOpacity(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutQuart,
-              opacity: hasSheet ? 1.0 : 0.0,
+              opacity: hasBottomSheet ? 1.0 : 0.0,
               child: GestureDetector(
                 onTap: _closeModal,
                 child: ColoredBox(
@@ -759,14 +765,14 @@ class _KovaAppShellState extends State<KovaAppShell>
             ),
           ),
 
-          // Smooth Bottom-Sliding Sheet Host
+          // Smooth Bottom-Sliding Sheet Host (compact modals)
           Positioned(
             left: 0,
             right: 0,
             bottom: 0,
             child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 280),
-              reverseDuration: const Duration(milliseconds: 220),
+              duration: const Duration(milliseconds: 260),
+              reverseDuration: const Duration(milliseconds: 200),
               switchInCurve: Curves.easeOutQuart,
               switchOutCurve: Curves.easeInCubic,
               transitionBuilder: (child, anim) => SlideTransition(
@@ -776,12 +782,75 @@ class _KovaAppShellState extends State<KovaAppShell>
                 ).animate(anim),
                 child: child,
               ),
-              child: hasSheet
+              child: hasBottomSheet
                   ? KeyedSubtree(
                       key: ValueKey(_modal),
                       child: _buildActiveSheet(vm),
                     )
                   : const SizedBox.shrink(key: ValueKey('empty_sheet')),
+            ),
+          ),
+
+          // Edge-to-Edge Full-Screen Host (Settings, Add Transaction, Monthly Recap)
+          // Each route uses its own lightweight GPU-composited entrance animation!
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: !hasFullScreen,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 270),
+                reverseDuration: const Duration(milliseconds: 200),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, anim) {
+                  final key = child.key;
+                  if (key == const ValueKey('fs_empty')) {
+                    return const SizedBox.shrink();
+                  }
+                  if (key == const ValueKey(_ActiveModalType.settings)) {
+                    // Silky native iOS push-slide from right + crisp fade
+                    return FadeTransition(
+                      opacity: anim,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0.20, 0),
+                          end: Offset.zero,
+                        ).animate(anim),
+                        child: child,
+                      ),
+                    );
+                  }
+                  if (key == const ValueKey(_ActiveModalType.monthlyRecap)) {
+                    // Dramatic editorial Stories zoom-expand
+                    return FadeTransition(
+                      opacity: anim,
+                      child: ScaleTransition(
+                        scale: Tween<double>(begin: 0.92, end: 1.0).animate(anim),
+                        child: child,
+                      ),
+                    );
+                  }
+                  // Add Transaction: tactile spring glide-up + scale morph
+                  return FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, 0.14),
+                        end: Offset.zero,
+                      ).animate(anim),
+                      child: ScaleTransition(
+                        scale: Tween<double>(begin: 0.95, end: 1.0).animate(anim),
+                        child: child,
+                      ),
+                    ),
+                  );
+                },
+                child: hasFullScreen
+                    ? RepaintBoundary(
+                        key: ValueKey(_modal),
+                        child: _buildActiveSheet(vm),
+                      )
+                    : const SizedBox.shrink(key: ValueKey('fs_empty')),
+              ),
             ),
           ),
 

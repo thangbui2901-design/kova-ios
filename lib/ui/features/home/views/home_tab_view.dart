@@ -223,13 +223,17 @@ class _HomeTabViewState extends State<HomeTabView> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 KovaCircleButton(
-                  icon: CupertinoIcons.search,
+                  icon: vm.searchOpen
+                      ? CupertinoIcons.xmark
+                      : CupertinoIcons.search,
                   size: 36,
+                  active: vm.searchOpen || vm.transactionFilter.isActive,
                   color: (vm.searchOpen || vm.transactionFilter.isActive)
                       ? p.accent
                       : p.text,
                   tooltip: 'Tìm & lọc giao dịch',
                   onTap: () {
+                    HapticFeedback.lightImpact();
                     vm.toggleSearch();
                     if (!vm.searchOpen) _searchCtrl.clear();
                   },
@@ -277,134 +281,187 @@ class _HomeTabViewState extends State<HomeTabView> {
           ),
         ],
 
-        const SizedBox(height: 20),
+        const SizedBox(height: 18),
 
-        if (vm.searchOpen) ...[
-          KovaSurfaceCard(
-            hero: true,
-            radius: 22,
-            padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
-            child: Row(
-              children: [
-                Icon(CupertinoIcons.search, size: 17, color: p.muted),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: TextField(
-                    controller: _searchCtrl,
-                    autofocus: true,
-                    onChanged: vm.setSearchQuery,
-                    style: p.textStyle(size: 14),
-                    decoration: InputDecoration(
-                      border: InputBorder.none,
-                      hintText: 'Tìm Highlands, Grab, Shopee...',
-                      hintStyle: p.textStyle(size: 14, color: p.muted),
-                    ),
+        // Smooth animated Search Bar <-> Balance Hero morph!
+        AnimatedSize(
+          duration: const Duration(milliseconds: 260),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            reverseDuration: const Duration(milliseconds: 180),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            layoutBuilder: (currentChild, previousChildren) => Stack(
+              alignment: Alignment.topCenter,
+              children: [...previousChildren, ?currentChild],
+            ),
+            transitionBuilder: (child, anim) {
+              final isSearch = child.key == const ValueKey('home_search_panel');
+              return FadeTransition(
+                opacity: anim,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: Offset(0, isSearch ? -0.14 : 0.08),
+                    end: Offset.zero,
+                  ).animate(anim),
+                  child: ScaleTransition(
+                    scale: Tween<double>(
+                      begin: isSearch ? 0.95 : 0.97,
+                      end: 1.0,
+                    ).animate(anim),
+                    child: child,
                   ),
                 ),
-                if (vm.searchQuery.isNotEmpty)
-                  GestureDetector(
-                    onTap: () {
-                      _searchCtrl.clear();
-                      vm.setSearchQuery('');
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Icon(
-                        CupertinoIcons.xmark_circle_fill,
-                        size: 16,
-                        color: p.muted,
-                      ),
-                    ),
-                  ),
-                GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    widget.onOpenFilterSheet();
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: vm.transactionFilter.isActive
-                          ? p.accent
-                          : p.cardSub,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          CupertinoIcons.slider_horizontal_3,
-                          size: 14,
-                          color: vm.transactionFilter.isActive
-                              ? Colors.white
-                              : p.text,
+              );
+            },
+            child: vm.searchOpen
+                ? Column(
+                    key: const ValueKey('home_search_panel'),
+                    children: [
+                      KovaSurfaceCard(
+                        hero: true,
+                        radius: 22,
+                        padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                        child: Row(
+                          children: [
+                            Icon(
+                              CupertinoIcons.search,
+                              size: 17,
+                              color: p.accent,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: TextField(
+                                controller: _searchCtrl,
+                                autofocus: true,
+                                onChanged: vm.setSearchQuery,
+                                style: p.textStyle(size: 14),
+                                decoration: InputDecoration(
+                                  border: InputBorder.none,
+                                  hintText: 'Tìm Highlands, Grab, Shopee...',
+                                  hintStyle: p.textStyle(
+                                    size: 14,
+                                    color: p.muted,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (vm.searchQuery.isNotEmpty)
+                              GestureDetector(
+                                onTap: () {
+                                  _searchCtrl.clear();
+                                  vm.setSearchQuery('');
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  child: Icon(
+                                    CupertinoIcons.xmark_circle_fill,
+                                    size: 16,
+                                    color: p.muted,
+                                  ),
+                                ),
+                              ),
+                            GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                widget.onOpenFilterSheet();
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: vm.transactionFilter.isActive
+                                      ? p.accent
+                                      : p.cardSub,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      CupertinoIcons.slider_horizontal_3,
+                                      size: 14,
+                                      color: vm.transactionFilter.isActive
+                                          ? Colors.white
+                                          : p.text,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      vm.transactionFilter.isActive
+                                          ? 'Lọc (${vm.transactionFilter.activeCount})'
+                                          : 'Lọc',
+                                      style: p.textStyle(
+                                        size: 12,
+                                        weight: FontWeight.w600,
+                                        color: vm.transactionFilter.isActive
+                                            ? Colors.white
+                                            : p.text,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 5),
-                        Text(
-                          vm.transactionFilter.isActive
-                              ? 'Lọc (${vm.transactionFilter.activeCount})'
-                              : 'Lọc',
-                          style: p.textStyle(
-                            size: 12,
-                            weight: FontWeight.w600,
-                            color: vm.transactionFilter.isActive
-                                ? Colors.white
-                                : p.text,
+                      ),
+                      if (vm.transactionFilter.isActive ||
+                          vm.searchQuery.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: p.cardSub,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${filtered.length} giao dịch · Chi −${VnFormat.shortVnd(vm.filteredExpenseTotal)}'
+                                  '${vm.filteredIncomeTotal > 0 ? ' · Thu +${VnFormat.shortVnd(vm.filteredIncomeTotal)}' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: p.textStyle(
+                                    size: 12,
+                                    weight: FontWeight.w600,
+                                    tabular: true,
+                                  ),
+                                ),
+                              ),
+                              if (vm.transactionFilter.isActive)
+                                GestureDetector(
+                                  onTap: vm.clearTransactionFilter,
+                                  child: Text(
+                                    'Xóa lọc',
+                                    style: p.textStyle(
+                                      size: 12,
+                                      weight: FontWeight.w700,
+                                      color: p.accent,
+                                    ),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (vm.transactionFilter.isActive || vm.searchQuery.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: p.cardSub,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '${filtered.length} giao dịch · Chi −${VnFormat.shortVnd(vm.filteredExpenseTotal)}'
-                      '${vm.filteredIncomeTotal > 0 ? ' · Thu +${VnFormat.shortVnd(vm.filteredIncomeTotal)}' : ''}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: p.textStyle(
-                        size: 12,
-                        weight: FontWeight.w600,
-                        tabular: true,
-                      ),
-                    ),
-                  ),
-                  if (vm.transactionFilter.isActive)
-                    GestureDetector(
-                      onTap: vm.clearTransactionFilter,
-                      child: Text(
-                        'Xóa lọc',
-                        style: p.textStyle(
-                          size: 12,
-                          weight: FontWeight.w700,
-                          color: p.accent,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ] else ...[
-          // Open Flagship Balance Hero (tap balance directly to toggle Privacy Blur!)
-          Column(
-            children: [
+                    ],
+                  )
+                : Column(
+                    key: const ValueKey('home_hero_panel'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Column(
+                        children: [
               Text(
                 'Tổng số dư khả dụng',
                 style: p.textStyle(
@@ -1386,7 +1443,10 @@ class _HomeTabViewState extends State<HomeTabView> {
                 },
               ),
             ),
-        ],
+                    ],
+                  ),
+          ),
+        ),
 
         const SizedBox(height: 22),
 
@@ -1595,7 +1655,7 @@ class _BankSmsBanner extends StatelessWidget {
   }
 }
 
-class _QuickActionCircle extends StatelessWidget {
+class _QuickActionCircle extends StatefulWidget {
   const _QuickActionCircle({
     required this.label,
     required this.icon,
@@ -1611,27 +1671,132 @@ class _QuickActionCircle extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_QuickActionCircle> createState() => _QuickActionCircleState();
+}
+
+class _QuickActionCircleState extends State<_QuickActionCircle>
+    with SingleTickerProviderStateMixin {
+  bool _down = false;
+  late final AnimationController _burstCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _burstCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    );
+  }
+
+  @override
+  void dispose() {
+    _burstCtrl.dispose();
+    super.dispose();
+  }
+
+  void _fire() {
+    HapticFeedback.lightImpact();
+    _burstCtrl.forward(from: 0);
+    widget.onTap();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final p = KovaThemeScope.of(context);
+    final ringColor = widget.background == p.card
+        ? widget.iconColor
+        : widget.background;
+
     return GestureDetector(
-      onTap: () {
-        HapticFeedback.lightImpact();
-        onTap();
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => setState(() => _down = true),
+      onTapUp: (_) {
+        setState(() => _down = false);
+        _fire();
       },
+      onTapCancel: () => setState(() => _down = false),
       child: Column(
         children: [
-          Container(
+          SizedBox(
             width: 50,
             height: 50,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: background,
-              boxShadow: p.elevBtn,
+            child: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                AnimatedBuilder(
+                  animation: _burstCtrl,
+                  builder: (context, _) {
+                    if (!_burstCtrl.isAnimating && _burstCtrl.value == 0) {
+                      return const SizedBox.shrink();
+                    }
+                    final t = Curves.easeOutCubic.transform(_burstCtrl.value);
+                    return IgnorePointer(
+                      child: Transform.scale(
+                        scale: 1.0 + 0.48 * t,
+                        child: Container(
+                          width: 50,
+                          height: 50,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: ringColor.withValues(
+                                alpha: (1.0 - t) * 0.42,
+                              ),
+                              width: 2.2 * (1.0 - t * 0.55),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                AnimatedScale(
+                  duration: const Duration(milliseconds: 115),
+                  curve: Curves.easeOutCubic,
+                  scale: _down ? 0.85 : 1.0,
+                  child: Container(
+                    width: 50,
+                    height: 50,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: widget.background,
+                      boxShadow: p.elevBtn,
+                    ),
+                    child: AnimatedBuilder(
+                      animation: _burstCtrl,
+                      builder: (context, child) {
+                        final bounce =
+                            _burstCtrl.isAnimating
+                                ? -3.0 *
+                                      (1.0 -
+                                          ((_burstCtrl.value * 2 - 1).abs()))
+                                : 0.0;
+                        return Transform.translate(
+                          offset: Offset(0, bounce),
+                          child: child,
+                        );
+                      },
+                      child: Icon(
+                        widget.icon,
+                        size: 20,
+                        color: widget.iconColor,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            child: Icon(icon, size: 20, color: iconColor),
           ),
           const SizedBox(height: 7),
-          Text(label, style: p.textStyle(size: 12, weight: FontWeight.w500)),
+          AnimatedOpacity(
+            duration: const Duration(milliseconds: 110),
+            opacity: _down ? 0.68 : 1.0,
+            child: Text(
+              widget.label,
+              style: p.textStyle(size: 12, weight: FontWeight.w500),
+            ),
+          ),
         ],
       ),
     );
