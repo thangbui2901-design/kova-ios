@@ -150,6 +150,16 @@ class KovaViewModel extends ChangeNotifier {
   bool get hasToastUndo => _toastUndoAction != null;
 
   Timer? _toastTimer;
+  Timer? _newTxHighlightTimer;
+  Timer? _shimmerWalletTimer;
+  Timer? _shimmerGoalTimer;
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
+  }
 
   // Convenience getters
   AppSettings get settings => _vault.settings;
@@ -771,7 +781,9 @@ class KovaViewModel extends ChangeNotifier {
     _activeWalletStackIdx = index;
     _shimmerWalletIdx = index;
     notifyListeners();
-    Future<void>.delayed(const Duration(milliseconds: 820), () {
+    _shimmerWalletTimer?.cancel();
+    _shimmerWalletTimer = Timer(const Duration(milliseconds: 820), () {
+      if (_disposed) return;
       if (_shimmerWalletIdx == index) {
         _shimmerWalletIdx = null;
         notifyListeners();
@@ -1055,7 +1067,9 @@ class KovaViewModel extends ChangeNotifier {
       showToast('Đã ghi $cleanTitle · ${VnFormat.shortVnd(amount)}');
     }
 
-    Future<void>.delayed(const Duration(milliseconds: 1100), () {
+    _newTxHighlightTimer?.cancel();
+    _newTxHighlightTimer = Timer(const Duration(milliseconds: 1100), () {
+      if (_disposed) return;
       if (_lastNewTxId == newId) {
         _lastNewTxId = null;
         notifyListeners();
@@ -1213,7 +1227,9 @@ class KovaViewModel extends ChangeNotifier {
           _vault.copyWith(wallets: restoredWallets, transactions: restoredTxs),
           removeDeletedId: removed.id,
         );
-        Future<void>.delayed(const Duration(milliseconds: 1000), () {
+        _newTxHighlightTimer?.cancel();
+        _newTxHighlightTimer = Timer(const Duration(milliseconds: 1000), () {
+          if (_disposed) return;
           if (_lastNewTxId == removed.id) {
             _lastNewTxId = null;
             notifyListeners();
@@ -1597,7 +1613,9 @@ class KovaViewModel extends ChangeNotifier {
       showToast('Đã nạp +${VnFormat.shortVnd(actualMoved)} vào ${goal.name}');
     }
 
-    Future<void>.delayed(const Duration(milliseconds: 850), () {
+    _shimmerGoalTimer?.cancel();
+    _shimmerGoalTimer = Timer(const Duration(milliseconds: 850), () {
+      if (_disposed) return;
       if (_shimmerGoalId == goalId) {
         _shimmerGoalId = null;
         notifyListeners();
@@ -2065,7 +2083,11 @@ class KovaViewModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _toastTimer?.cancel();
+    _newTxHighlightTimer?.cancel();
+    _shimmerWalletTimer?.cancel();
+    _shimmerGoalTimer?.cancel();
     _cloudSync.dispose();
     _nativeService.dispose();
     super.dispose();
