@@ -26,8 +26,11 @@ class SecureCryptoService {
   static const _masterKeySlot = 'kova_vault_master_key_v1';
   static const _passwordHashSlot = 'kova_vault_password_hash_v1';
   static const _passwordSaltSlot = 'kova_vault_password_salt_v1';
+  static const _syncConfigSlot = 'kova_cloud_sync_config_v1';
+  static const _deviceIdSlot = 'kova_device_id_v1';
   static const _defaultPassword = '123456';
   static const _backupHeader = 'KOVA-VAULT-V1:';
+  static const _syncPairingHeader = 'KOVA-SYNC-V1:';
 
   final FlutterSecureStorage _secureStorage;
   final Map<String, String>? _memoryStore;
@@ -197,5 +200,82 @@ class SecureCryptoService {
     final salt = Uint8List.fromList(base64Decode(saltB64));
     final derived = base64Encode(_deriveKey(candidate, salt));
     return _constantTimeEquals(derived, hashB64);
+  }
+
+  // MARK: - E2EE Cloud Sync Keychain & Pairing Helpers
+
+  Future<String?> readSyncConfigJson() => _readSecret(_syncConfigSlot);
+
+  Future<void> writeSyncConfigJson(String json) =>
+      _writeSecret(_syncConfigSlot, json);
+
+  Future<String> getOrCreateDeviceId() async {
+    final existing = await _readSecret(_deviceIdSlot);
+    if (existing != null && existing.isNotEmpty) return existing;
+    final bytes = _randomBytes(8);
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    final created = 'dev_$hex';
+    await _writeSecret(_deviceIdSlot, created);
+    return created;
+  }
+
+  /// Generates a human-friendly high-entropy E2EE Sync Key (`KOVA-XXXX-XXXX-XXXX`).
+  String generateRandomSyncKey() {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    String group() => List.generate(
+      4,
+      (_) => alphabet[_secureRandom.nextInt(alphabet.length)],
+    ).join();
+    return 'KOVA-${group()}-${group()}-${group()}';
+  }
+
+  /// Derives a deterministic opaque 32-char hex room path from [syncKey]
+  /// (domain-separated from the encryption key so server paths leak zero key bits).
+  String deriveSyncRoomId(String syncKey) {
+    final digest = sha256.convert(
+      utf8.encode('kova:sync:room:v1:${syncKey.trim()}'),
+    );
+    return digest.toString().substring(0, 32);
+  }
+
+  /// Encrypts vault JSON for zero-knowledge cloud sync (AES-256-CBC + HMAC-SHA256).
+  String encryptSyncPayload(String plainJson, String syncKey) {
+    return encryptPortableBackup(plainJson, 'kova:sync:e2ee:${syncKey.trim()}');
+  }
+
+  /// Verifies HMAC-SHA256 and decrypts a cloud sync payload.
+  String decryptSyncPayload(String ciphertext, String syncKey) {
+    return decryptPortableBackup(ciphertext, 'kova:sync:e2ee:${syncKey.trim()}');
+  }
+
+  /// Encodes Database URL + Sync Key into a single 1-tap pairing code for Phone 2.
+  String encodeSyncPairingCode({
+    required String databaseUrl,
+    required String syncKey,
+  }) {
+    final payload = jsonEncode({
+      'u': databaseUrl.trim(),
+      'k': syncKey.trim(),
+    });
+    return '$_syncPairingHeader${base64UrlEncode(utf8.encode(payload))}';
+  }
+
+  /// Decodes a pairing code created by [encodeSyncPairingCode].
+  ({String databaseUrl, String syncKey}) decodeSyncPairingCode(String raw) {
+    final trimmed = raw.trim();
+    if (!trimmed.startsWith(_syncPairingHeader)) {
+      throw const FormatException(
+        'Mã ghép nối không hợp lệ (cần bắt đầu bằng KOVA-SYNC-V1:).',
+      );
+    }
+    final encoded = trimmed.substring(_syncPairingHeader.length).trim();
+    final decodedStr = utf8.decode(base64Url.decode(encoded));
+    final map = jsonDecode(decodedStr) as Map<String, dynamic>;
+    final url = (map['u'] as String? ?? '').trim();
+    final key = (map['k'] as String? ?? '').trim();
+    if (url.isEmpty || key.length < 6) {
+      throw const FormatException('Mã ghép nối thiếu URL hoặc Sync Key.');
+    }
+    return (databaseUrl: url, syncKey: key);
   }
 }

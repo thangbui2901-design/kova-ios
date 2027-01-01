@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../data/repositories/finance_repository.dart';
 import '../../../data/services/biometric_auth_service.dart';
+import '../../../data/services/cloud_sync_service.dart';
 import '../../../data/services/kova_native_service.dart';
 import '../../../domain/models/finance_models.dart';
 import '../../../domain/use_cases/bank_sms_parser.dart';
@@ -42,10 +43,14 @@ class KovaViewModel extends ChangeNotifier {
     KovaNativeService? nativeService,
     BankSmsParser? bankSmsParser,
     ReceiptOcrParser? receiptParser,
+    CloudSyncService? cloudSyncService,
   }) : _parser = parser ?? const VietnameseQuickParser(),
        _nativeService = nativeService ?? KovaNativeService(),
        _bankSmsParser = bankSmsParser ?? const BankSmsParser(),
-       _receiptParser = receiptParser ?? const ReceiptOcrParser() {
+       _receiptParser = receiptParser ?? const ReceiptOcrParser(),
+       _cloudSync =
+           cloudSyncService ??
+           CloudSyncService(crypto: _repository.cryptoService) {
     final now = DateTime.now();
     _selectedYear = now.year;
     _selectedMonth = now.month;
@@ -57,6 +62,7 @@ class KovaViewModel extends ChangeNotifier {
   final KovaNativeService _nativeService;
   final BankSmsParser _bankSmsParser;
   final ReceiptOcrParser _receiptParser;
+  final CloudSyncService _cloudSync;
 
   int _idSeq = 0;
   String _nextId(String prefix) =>
@@ -159,15 +165,31 @@ class KovaViewModel extends ChangeNotifier {
   BankSmsParser get bankSmsParser => _bankSmsParser;
   ReceiptOcrParser get receiptParser => _receiptParser;
   KovaNativeService get nativeService => _nativeService;
+  CloudSyncService get cloudSync => _cloudSync;
+  SyncConfig get syncConfig => _cloudSync.config;
+  CloudSyncStatus get syncStatus => _cloudSync.status;
+  bool get isCloudSyncSupported => _cloudSync.isPlatformSupported;
 
   Future<void> initialize() async {
     _vault = await _repository.loadVault();
     _isUsingDefaultPassword = await _repository.isUsingDefaultPassword();
     _isPrivate = _vault.settings.hideBalanceByDefault;
     _clampWalletStackIndex();
+
+    _cloudSync.bindCallbacks(
+      getLocalVault: () => _vault,
+      onMergedVault: _applyRemoteSyncedVault,
+      onStatusChanged: notifyListeners,
+    );
+    final cfg = await _cloudSync.loadConfig();
+
     _isInitialized = true;
     notifyListeners();
     unawaited(syncWidgetData());
+
+    if (cfg.enabled && cfg.isConfigured) {
+      unawaited(_cloudSync.start());
+    }
   }
 
   void _clampWalletStackIndex() {
@@ -781,14 +803,124 @@ class KovaViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> _commit(VaultSnapshot next, {bool syncReminders = false}) async {
-    _vault = next;
+  Future<void> _commit(
+    VaultSnapshot next, {
+    bool syncReminders = false,
+    String? recordDeletedId,
+    String? removeDeletedId,
+    bool pushToCloud = true,
+  }) async {
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    var nextDeleted = next.deletedIds;
+    if (recordDeletedId != null) {
+      nextDeleted = Map<String, int>.from(nextDeleted)
+        ..[recordDeletedId] = nowMs;
+    }
+    if (removeDeletedId != null && nextDeleted.containsKey(removeDeletedId)) {
+      nextDeleted = Map<String, int>.from(nextDeleted)..remove(removeDeletedId);
+    }
+    final stamped = next.copyWith(
+      updatedAtMs: nowMs,
+      deletedIds: nextDeleted,
+    );
+    _vault = stamped;
     _clampWalletStackIndex();
     notifyListeners();
-    await _repository.saveVault(next);
+    await _repository.saveVault(stamped);
     unawaited(syncWidgetData());
     if (syncReminders) {
       unawaited(syncNativeNotifications());
+    }
+    if (pushToCloud) {
+      _cloudSync.scheduleUpload(stamped);
+    }
+  }
+
+  Future<void> _applyRemoteSyncedVault(
+    VaultSnapshot merged,
+    bool fromRemote,
+  ) async {
+    _vault = merged;
+    _clampWalletStackIndex();
+    notifyListeners();
+    await _repository.saveVault(merged);
+    unawaited(syncWidgetData());
+    unawaited(syncNativeNotifications());
+    if (fromRemote && !_isLocked) {
+      showToast('Đã đồng bộ dữ liệu mới từ thiết bị khác');
+    }
+  }
+
+  // MARK: - E2EE Realtime Cloud Sync Controls
+
+  String generateRandomSyncKey() =>
+      _repository.cryptoService.generateRandomSyncKey();
+
+  String encodeSyncPairingCode() {
+    final cfg = _cloudSync.config;
+    return _repository.cryptoService.encodeSyncPairingCode(
+      databaseUrl: cfg.normalizedDatabaseUrl,
+      syncKey: cfg.syncKey,
+    );
+  }
+
+  Future<bool> configureAndStartCloudSync({
+    required String databaseUrl,
+    required String syncKey,
+    required bool enabled,
+  }) async {
+    final next = _cloudSync.config.copyWith(
+      databaseUrl: databaseUrl.trim(),
+      syncKey: syncKey.trim(),
+      enabled: enabled,
+    );
+    await _cloudSync.saveConfig(next);
+    if (!enabled || !next.isConfigured) {
+      await _cloudSync.stop();
+      notifyListeners();
+      if (!enabled) showToast('Đã tắt đồng bộ đám mây');
+      return true;
+    }
+    await _cloudSync.start();
+    final ok = _cloudSync.status.state == CloudSyncState.connected;
+    if (ok) {
+      showToast('Đã kết nối đồng bộ Realtime (AES-256 E2EE)');
+    }
+    return ok;
+  }
+
+  Future<bool> applySyncPairingCode(String rawCode) async {
+    final parsed = _repository.cryptoService.decodeSyncPairingCode(rawCode);
+    return configureAndStartCloudSync(
+      databaseUrl: parsed.databaseUrl,
+      syncKey: parsed.syncKey,
+      enabled: true,
+    );
+  }
+
+  Future<bool> syncCloudNow() async {
+    if (!_cloudSync.config.enabled) return false;
+    final ok = await _cloudSync.syncNow();
+    if (ok) {
+      showToast('Đã đồng bộ mới nhất');
+    }
+    return ok;
+  }
+
+  Future<void> disableCloudSync() async {
+    await configureAndStartCloudSync(
+      databaseUrl: _cloudSync.config.databaseUrl,
+      syncKey: _cloudSync.config.syncKey,
+      enabled: false,
+    );
+  }
+
+  Future<void> onAppResumedForSync() async {
+    if (!_cloudSync.config.enabled || !_cloudSync.config.isConfigured) return;
+    if (_cloudSync.status.state != CloudSyncState.connected) {
+      await _cloudSync.start();
+    } else {
+      await _cloudSync.syncNow();
     }
   }
 
@@ -1060,7 +1192,10 @@ class KovaViewModel extends ChangeNotifier {
     );
     final nextTxs = [..._vault.transactions]..removeAt(index);
 
-    await _commit(_vault.copyWith(wallets: nextWallets, transactions: nextTxs));
+    await _commit(
+      _vault.copyWith(wallets: nextWallets, transactions: nextTxs),
+      recordDeletedId: txId,
+    );
 
     showToast(
       'Đã xóa giao dịch',
@@ -1076,6 +1211,7 @@ class KovaViewModel extends ChangeNotifier {
         _lastNewTxId = removed.id;
         await _commit(
           _vault.copyWith(wallets: restoredWallets, transactions: restoredTxs),
+          removeDeletedId: removed.id,
         );
         Future<void>.delayed(const Duration(milliseconds: 1000), () {
           if (_lastNewTxId == removed.id) {
@@ -1226,7 +1362,11 @@ class KovaViewModel extends ChangeNotifier {
     if (_walletFilterId == walletId) {
       _walletFilterId = null;
     }
-    await _commit(_vault.copyWith(wallets: nextWallets), syncReminders: true);
+    await _commit(
+      _vault.copyWith(wallets: nextWallets),
+      syncReminders: true,
+      recordDeletedId: walletId,
+    );
     showToast('Đã xóa ví ${target.name}');
   }
 
@@ -1262,6 +1402,7 @@ class KovaViewModel extends ChangeNotifier {
         customCategories: nextCats,
         customBudgets: nextCustomBudgets,
       ),
+      recordDeletedId: categoryId,
     );
     showToast('Đã xóa danh mục');
   }
@@ -1382,7 +1523,11 @@ class KovaViewModel extends ChangeNotifier {
 
   Future<void> deleteRecurringBill(String billId) async {
     final next = _vault.recurringBills.where((r) => r.id != billId).toList();
-    await _commit(_vault.copyWith(recurringBills: next), syncReminders: true);
+    await _commit(
+      _vault.copyWith(recurringBills: next),
+      syncReminders: true,
+      recordDeletedId: billId,
+    );
     showToast('Đã xóa khoản định kỳ');
   }
 
@@ -1539,7 +1684,7 @@ class KovaViewModel extends ChangeNotifier {
 
   Future<void> deleteSavingGoal(String goalId) async {
     final next = _vault.goals.where((g) => g.id != goalId).toList();
-    await _commit(_vault.copyWith(goals: next));
+    await _commit(_vault.copyWith(goals: next), recordDeletedId: goalId);
     showToast('Đã xóa hũ tích lũy');
   }
 
@@ -1646,7 +1791,7 @@ class KovaViewModel extends ChangeNotifier {
 
   Future<void> deleteDebt(String debtId) async {
     final next = _vault.debts.where((d) => d.id != debtId).toList();
-    await _commit(_vault.copyWith(debts: next));
+    await _commit(_vault.copyWith(debts: next), recordDeletedId: debtId);
     showToast('Đã xóa khoản nợ');
   }
 
@@ -1921,6 +2066,7 @@ class KovaViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _toastTimer?.cancel();
+    _cloudSync.dispose();
     _nativeService.dispose();
     super.dispose();
   }

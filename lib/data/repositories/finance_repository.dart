@@ -17,6 +17,8 @@ class FinanceRepository {
   final SecureCryptoService _cryptoService;
   final BiometricAuthService _biometricService;
 
+  SecureCryptoService get cryptoService => _cryptoService;
+
   Future<VaultSnapshot> loadVault() async {
     await _cryptoService.ensurePasswordInitialized();
     return _vaultService.loadOrCreateEmpty();

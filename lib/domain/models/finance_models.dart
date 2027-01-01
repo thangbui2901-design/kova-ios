@@ -1034,6 +1034,66 @@ class AppSettings {
 }
 
 @immutable
+class SyncConfig {
+  const SyncConfig({
+    this.enabled = false,
+    this.databaseUrl = '',
+    this.syncKey = '',
+    this.lastSyncedMs = 0,
+  });
+
+  final bool enabled;
+  final String databaseUrl;
+  final String syncKey;
+  final int lastSyncedMs;
+
+  bool get isConfigured =>
+      databaseUrl.trim().isNotEmpty && syncKey.trim().length >= 6;
+
+  String get normalizedDatabaseUrl {
+    var u = databaseUrl.trim();
+    if (u.isEmpty) return '';
+    if (!u.startsWith('http://') && !u.startsWith('https://')) {
+      u = 'https://$u';
+    }
+    while (u.endsWith('/')) {
+      u = u.substring(0, u.length - 1);
+    }
+    return u;
+  }
+
+  SyncConfig copyWith({
+    bool? enabled,
+    String? databaseUrl,
+    String? syncKey,
+    int? lastSyncedMs,
+  }) {
+    return SyncConfig(
+      enabled: enabled ?? this.enabled,
+      databaseUrl: databaseUrl ?? this.databaseUrl,
+      syncKey: syncKey ?? this.syncKey,
+      lastSyncedMs: lastSyncedMs ?? this.lastSyncedMs,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'enabled': enabled,
+    'databaseUrl': databaseUrl,
+    'syncKey': syncKey,
+    'lastSyncedMs': lastSyncedMs,
+  };
+
+  factory SyncConfig.fromJson(Map<String, dynamic> json) {
+    return SyncConfig(
+      enabled: json['enabled'] as bool? ?? false,
+      databaseUrl: json['databaseUrl'] as String? ?? '',
+      syncKey: json['syncKey'] as String? ?? '',
+      lastSyncedMs: (json['lastSyncedMs'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+@immutable
 class VaultSnapshot {
   const VaultSnapshot({
     required this.wallets,
@@ -1045,6 +1105,8 @@ class VaultSnapshot {
     this.customCategories = const [],
     this.customBudgets = const {},
     this.debts = const [],
+    this.deletedIds = const {},
+    this.updatedAtMs = 0,
   });
 
   final List<WalletAccount> wallets;
@@ -1056,6 +1118,8 @@ class VaultSnapshot {
   final List<CustomCategory> customCategories;
   final Map<String, int> customBudgets;
   final List<DebtRecord> debts;
+  final Map<String, int> deletedIds;
+  final int updatedAtMs;
 
   VaultSnapshot copyWith({
     List<WalletAccount>? wallets,
@@ -1067,6 +1131,8 @@ class VaultSnapshot {
     List<CustomCategory>? customCategories,
     Map<String, int>? customBudgets,
     List<DebtRecord>? debts,
+    Map<String, int>? deletedIds,
+    int? updatedAtMs,
   }) {
     return VaultSnapshot(
       wallets: wallets ?? this.wallets,
@@ -1078,11 +1144,15 @@ class VaultSnapshot {
       customCategories: customCategories ?? this.customCategories,
       customBudgets: customBudgets ?? this.customBudgets,
       debts: debts ?? this.debts,
+      deletedIds: deletedIds ?? this.deletedIds,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'version': 3,
+    'version': 4,
+    'updatedAtMs': updatedAtMs,
+    'deletedIds': deletedIds,
     'wallets': wallets.map((w) => w.toJson()).toList(),
     'transactions': transactions.map((t) => t.toJson()).toList(),
     'budgets': budgets.map((k, v) => MapEntry(k.name, v)),
@@ -1106,7 +1176,14 @@ class VaultSnapshot {
     for (final entry in rawCustomBudgets.entries) {
       customBudgets[entry.key] = (entry.value as num).toInt();
     }
+    final rawDeleted = json['deletedIds'] as Map<String, dynamic>? ?? {};
+    final deletedIds = <String, int>{};
+    for (final entry in rawDeleted.entries) {
+      deletedIds[entry.key] = (entry.value as num).toInt();
+    }
     return VaultSnapshot(
+      updatedAtMs: (json['updatedAtMs'] as num?)?.toInt() ?? 0,
+      deletedIds: deletedIds,
       wallets: (json['wallets'] as List<dynamic>? ?? const [])
           .map((e) => WalletAccount.fromJson(e as Map<String, dynamic>))
           .toList(),

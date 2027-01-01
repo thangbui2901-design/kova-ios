@@ -149,6 +149,7 @@ class _KovaAppShellState extends State<KovaAppShell>
       }
       if (!vm.isLocked) {
         unawaited(_checkClipboardForSms());
+        unawaited(vm.onAppResumedForSync());
       }
     }
   }
@@ -226,6 +227,19 @@ class _KovaAppShellState extends State<KovaAppShell>
           _openAdd(type: TransactionType.expense, focusSmart: true);
           return;
         }
+        // Check raw Vietnamese Bank SMS first (supports iOS Shortcuts SMS Automation!)
+        final sms = vm.bankSmsParser.tryParse(
+          text,
+          availableWallets: vm.wallets,
+        );
+        if (sms != null) {
+          if (auto) {
+            unawaited(_autoLogBankSms(sms));
+          } else {
+            _openSmsInAdd(sms);
+          }
+          return;
+        }
         final parsed = vm.parser.parse(
           text,
           availableWallets: vm.wallets,
@@ -243,6 +257,33 @@ class _KovaAppShellState extends State<KovaAppShell>
           );
         }
     }
+  }
+
+  Future<void> _autoLogBankSms(DetectedBankSms sms) async {
+    final vm = widget.viewModel;
+    var walletId = sms.matchedWalletId;
+    if (walletId == null || vm.walletById(walletId) == null) {
+      if (vm.wallets.isNotEmpty) {
+        walletId = vm.wallets.first.id;
+      } else {
+        final created = await vm.addWallet(
+          name: sms.bankName,
+          label: 'Tài khoản ngân hàng',
+          initialBalance: 0,
+          network: CardNetwork.visa,
+          colorValue: sms.brandColorValue,
+          gradientColors: [sms.brandColorValue, 0xFF0F172A],
+        );
+        walletId = created.id;
+      }
+    }
+    await vm.addTransaction(
+      amount: sms.amount,
+      type: sms.type,
+      categoryId: sms.categoryId,
+      walletId: walletId,
+      title: sms.title,
+    );
   }
 
   Future<void> _autoLogShortcutTx(dynamic parsed) async {

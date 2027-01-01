@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../data/services/cloud_sync_service.dart';
 import '../../../../domain/models/finance_models.dart';
 import '../../../../domain/use_cases/bank_sms_parser.dart';
 import '../../../../domain/utils/vn_format.dart';
@@ -149,6 +150,25 @@ class _HomeTabViewState extends State<HomeTabView> {
                         size: 13,
                         color: p.muted,
                       ),
+                      if (vm.syncConfig.enabled) ...[
+                        const SizedBox(width: 5),
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: switch (vm.syncStatus.state) {
+                              CloudSyncState.connected => p.pos,
+                              CloudSyncState.connecting ||
+                              CloudSyncState.syncing =>
+                                const Color(0xFF0EA5E9),
+                              CloudSyncState.offline => const Color(0xFFF59E0B),
+                              CloudSyncState.error => p.neg,
+                              CloudSyncState.disabled => p.muted,
+                            },
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

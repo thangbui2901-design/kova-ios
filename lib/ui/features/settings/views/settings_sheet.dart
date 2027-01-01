@@ -2,6 +2,7 @@ import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../data/services/cloud_sync_service.dart';
 import '../../../../domain/models/finance_models.dart';
 import '../../../core/state/kova_view_model.dart';
 import '../../../core/theme/kova_theme.dart';
@@ -14,6 +15,7 @@ enum _SettingsPage {
   editProfile,
   categories,
   shortcuts,
+  cloudSync,
   changePassword,
   exportBackup,
   importBackup,
@@ -61,6 +63,14 @@ class _SettingsSheetState extends State<SettingsSheet> {
   final _importKeyCtrl = TextEditingController();
   String? _importError;
 
+  // Cloud Sync E2EE state
+  final _syncUrlCtrl = TextEditingController();
+  final _syncKeyCtrl = TextEditingController();
+  bool _obscureSyncKey = true;
+  bool _syncBusy = false;
+  bool _showFirebaseGuide = false;
+  String? _syncLocalError;
+
   @override
   void dispose() {
     _ownerNameCtrl.dispose();
@@ -70,6 +80,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
     _exportKeyCtrl.dispose();
     _importPayloadCtrl.dispose();
     _importKeyCtrl.dispose();
+    _syncUrlCtrl.dispose();
+    _syncKeyCtrl.dispose();
     super.dispose();
   }
 
@@ -79,9 +91,12 @@ class _SettingsSheetState extends State<SettingsSheet> {
       _page = next;
       _passError = null;
       _importError = null;
+      _syncLocalError = null;
       _exportedBundle = null;
       _confirmWipe = false;
       _ownerNameCtrl.text = widget.viewModel.settings.ownerName;
+      _syncUrlCtrl.text = widget.viewModel.syncConfig.databaseUrl;
+      _syncKeyCtrl.text = widget.viewModel.syncConfig.syncKey;
       _oldPassCtrl.clear();
       _newPassCtrl.clear();
       _confirmPassCtrl.clear();
@@ -202,6 +217,7 @@ class _SettingsSheetState extends State<SettingsSheet> {
                   _SettingsPage.editProfile => _buildEditProfileView(p),
                   _SettingsPage.categories => _buildCategoriesView(p),
                   _SettingsPage.shortcuts => _buildShortcutsView(p),
+                  _SettingsPage.cloudSync => _buildCloudSyncView(p),
                   _SettingsPage.changePassword => _buildChangePasswordView(p),
                   _SettingsPage.exportBackup => _buildExportBackupView(p),
                   _SettingsPage.importBackup => _buildImportBackupView(p),
@@ -771,8 +787,8 @@ class _SettingsSheetState extends State<SettingsSheet> {
 
         const SizedBox(height: 20),
 
-        // Group 4: Offline Backup, Native Share Sheet & Wipe
-        _groupLabel(p, 'DỮ LIỆU OFFLINE & SAO LƯU'),
+        // Group 4: Realtime Cloud Sync, Offline Backup & Wipe
+        _groupLabel(p, 'ĐỒNG BỘ REALTIME & SAO LƯU'),
         Container(
           decoration: BoxDecoration(
             color: p.card,
@@ -781,6 +797,21 @@ class _SettingsSheetState extends State<SettingsSheet> {
           ),
           child: Column(
             children: [
+              _navTile(
+                p: p,
+                icon: CupertinoIcons.arrow_2_circlepath_circle_fill,
+                badgeColor: const Color(0xFF0EA5E9),
+                title: 'Đồng bộ Realtime giữa các máy',
+                trailingText: switch (vm.syncStatus.state) {
+                  CloudSyncState.connected => 'Đang bật',
+                  CloudSyncState.connecting || CloudSyncState.syncing => 'Đang sync',
+                  CloudSyncState.offline => 'Chờ mạng',
+                  CloudSyncState.error => 'Lỗi',
+                  CloudSyncState.disabled => 'Tắt',
+                },
+                onTap: () => _openSubPage(_SettingsPage.cloudSync),
+              ),
+              _insetDivider(p),
               _navTile(
                 p: p,
                 icon: CupertinoIcons.cloud_upload_fill,
@@ -1188,6 +1219,539 @@ class _SettingsSheetState extends State<SettingsSheet> {
                 ),
               ],
             ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// End-to-End Encrypted Realtime Cloud Sync Sub-Sheet (Firebase RTDB SSE)
+  Widget _buildCloudSyncView(KovaPalette p) {
+    final vm = widget.viewModel;
+    final st = vm.syncStatus;
+    final cfg = vm.syncConfig;
+
+    final statusColor = switch (st.state) {
+      CloudSyncState.connected => p.pos,
+      CloudSyncState.connecting || CloudSyncState.syncing => const Color(0xFF0EA5E9),
+      CloudSyncState.offline => const Color(0xFFF59E0B),
+      CloudSyncState.error => p.neg,
+      CloudSyncState.disabled => p.muted,
+    };
+
+    final statusTitle = switch (st.state) {
+      CloudSyncState.connected => 'Đang đồng bộ Realtime (AES-256 E2EE)',
+      CloudSyncState.connecting => 'Đang kết nối máy chủ đồng bộ...',
+      CloudSyncState.syncing => 'Đang đồng bộ dữ liệu...',
+      CloudSyncState.offline => 'Đang offline — tự đẩy khi có mạng',
+      CloudSyncState.error => 'Kết nối đồng bộ gặp lỗi',
+      CloudSyncState.disabled => 'Chưa bật đồng bộ đám mây',
+    };
+
+    String formatSyncTime(int ms) {
+      if (ms <= 0) return 'Chưa có lần đồng bộ nào';
+      final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+      final hh = dt.hour.toString().padLeft(2, '0');
+      final mm = dt.minute.toString().padLeft(2, '0');
+      final ss = dt.second.toString().padLeft(2, '0');
+      return 'Đồng bộ lần cuối lúc $hh:$mm:$ss (${dt.day}/${dt.month})';
+    }
+
+    const firebaseRulesJson =
+        '{\n  "rules": {\n    "kova_vaults": {\n      "\$roomId": {\n        ".read": true,\n        ".write": true\n      }\n    }\n  }\n}';
+
+    return Column(
+      key: const ValueKey('settings_cloud_sync'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _subHeader(p, 'Đồng bộ Realtime (E2EE)'),
+        const SizedBox(height: 12),
+
+        // 1. Live Status Banner Card
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: p.card,
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: p.elev1,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: statusColor,
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      statusTitle,
+                      style: p.textStyle(size: 13.5, weight: FontWeight.w700),
+                    ),
+                  ),
+                  if (cfg.enabled)
+                    GestureDetector(
+                      onTap: _syncBusy
+                          ? null
+                          : () async {
+                              setState(() => _syncBusy = true);
+                              await vm.syncCloudNow();
+                              if (mounted) setState(() => _syncBusy = false);
+                            },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.accentSoft,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          _syncBusy ? '...' : 'Đồng bộ ngay',
+                          style: p.textStyle(
+                            size: 11.5,
+                            weight: FontWeight.w700,
+                            color: p.accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                st.errorMessage ?? formatSyncTime(st.lastSyncedMs),
+                style: p.textStyle(
+                  size: 12,
+                  color: st.errorMessage != null ? p.neg : p.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // 2. 1-Tap Pairing between iPhones
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: p.card,
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: p.elev1,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Ghép nối nhanh giữa 2 iPhone',
+                style: p.textStyle(size: 13.5, weight: FontWeight.w700),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Dữ liệu luôn được mã hoá AES-256 trên máy trước khi gửi lên Cloud — máy chủ không bao giờ đọc được số tiền.',
+                style: p.textStyle(size: 12, color: p.muted, height: 1.4),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  if (cfg.isConfigured) ...[
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () async {
+                          HapticFeedback.selectionClick();
+                          final code = vm.encodeSyncPairingCode();
+                          await Clipboard.setData(ClipboardData(text: code));
+                          vm.showToast(
+                            'Đã sao chép mã ghép nối — gửi sang máy thứ 2 để dán!',
+                          );
+                        },
+                        child: Container(
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: p.accentSoft,
+                            borderRadius: BorderRadius.circular(13),
+                          ),
+                          child: Center(
+                            child: Text(
+                              'Copy mã ghép nối',
+                              style: p.textStyle(
+                                size: 12,
+                                weight: FontWeight.w700,
+                                color: p.accent,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () async {
+                        HapticFeedback.lightImpact();
+                        final clip = await Clipboard.getData(
+                          Clipboard.kTextPlain,
+                        );
+                        final raw = clip?.text?.trim() ?? '';
+                        if (raw.isEmpty) {
+                          setState(
+                            () => _syncLocalError =
+                                'Clipboard trống — hãy Copy mã KOVA-SYNC-V1 từ máy kia trước.',
+                          );
+                          return;
+                        }
+                        setState(() {
+                          _syncBusy = true;
+                          _syncLocalError = null;
+                        });
+                        try {
+                          await vm.applySyncPairingCode(raw);
+                          if (mounted) {
+                            setState(() {
+                              _syncUrlCtrl.text = vm.syncConfig.databaseUrl;
+                              _syncKeyCtrl.text = vm.syncConfig.syncKey;
+                              _syncBusy = false;
+                            });
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            setState(() {
+                              _syncBusy = false;
+                              _syncLocalError = e
+                                  .toString()
+                                  .replaceFirst('FormatException: ', '');
+                            });
+                          }
+                        }
+                      },
+                      child: Container(
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: p.cardSub,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Center(
+                          child: Text(
+                            'Dán mã từ máy khác',
+                            style: p.textStyle(
+                              size: 12,
+                              weight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // 3. Firebase RTDB URL + E2EE Sync Key Form
+        Container(
+          decoration: BoxDecoration(
+            color: p.card,
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: p.elev1,
+          ),
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                child: Row(
+                  children: [
+                    Icon(CupertinoIcons.link, size: 16, color: p.muted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _syncUrlCtrl,
+                        keyboardType: TextInputType.url,
+                        autocorrect: false,
+                        style: p.textStyle(size: 13, weight: FontWeight.w500),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          hintText:
+                              'URL Firebase RTDB (https://...firebasedatabase.app)',
+                          hintStyle: p.textStyle(size: 12.5, color: p.muted),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(
+                height: 1,
+                indent: 44,
+                color: p.muted.withValues(alpha: 0.14),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                child: Row(
+                  children: [
+                    Icon(CupertinoIcons.lock_fill, size: 16, color: p.muted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: TextField(
+                        controller: _syncKeyCtrl,
+                        obscureText: _obscureSyncKey,
+                        autocorrect: false,
+                        style: p.textStyle(size: 13.5, weight: FontWeight.w600),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          hintText: 'Mã bí mật đồng bộ (tối thiểu 6 ký tự)',
+                          hintStyle: p.textStyle(size: 12.5, color: p.muted),
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () =>
+                          setState(() => _obscureSyncKey = !_obscureSyncKey),
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: Icon(
+                          _obscureSyncKey
+                              ? CupertinoIcons.eye
+                              : CupertinoIcons.eye_slash,
+                          size: 16,
+                          color: p.muted,
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() {
+                          _syncKeyCtrl.text = vm.generateRandomSyncKey();
+                          _obscureSyncKey = false;
+                        });
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.cardSub,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Text(
+                          'Tạo mã',
+                          style: p.textStyle(
+                            size: 11.5,
+                            weight: FontWeight.w700,
+                            color: p.accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        if (_syncLocalError != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: p.negSoft,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(
+              _syncLocalError!,
+              style: p.textStyle(size: 12, weight: FontWeight.w600, color: p.neg),
+            ),
+          ),
+        ],
+
+        const SizedBox(height: 14),
+
+        Row(
+          children: [
+            if (cfg.enabled) ...[
+              Expanded(
+                child: GestureDetector(
+                  onTap: _syncBusy
+                      ? null
+                      : () async {
+                          await vm.disableCloudSync();
+                          if (mounted) setState(() {});
+                        },
+                  child: Container(
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: p.negSoft,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Center(
+                      child: Text(
+                        'Tắt đồng bộ',
+                        style: p.textStyle(
+                          size: 13.5,
+                          weight: FontWeight.w600,
+                          color: p.neg,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+            ],
+            Expanded(
+              flex: 2,
+              child: GestureDetector(
+                onTap: _syncBusy
+                    ? null
+                    : () async {
+                        final url = _syncUrlCtrl.text.trim();
+                        final key = _syncKeyCtrl.text.trim();
+                        if (url.isEmpty || !url.contains('.')) {
+                          setState(
+                            () => _syncLocalError =
+                                'Hãy nhập URL Firebase Realtime Database hợp lệ.',
+                          );
+                          return;
+                        }
+                        if (key.length < 6) {
+                          setState(
+                            () => _syncLocalError =
+                                'Mã bí mật đồng bộ cần tối thiểu 6 ký tự (hoặc bấm "Tạo mã").',
+                          );
+                          return;
+                        }
+                        setState(() {
+                          _syncBusy = true;
+                          _syncLocalError = null;
+                        });
+                        await vm.configureAndStartCloudSync(
+                          databaseUrl: url,
+                          syncKey: key,
+                          enabled: true,
+                        );
+                        if (mounted) setState(() => _syncBusy = false);
+                      },
+                child: Container(
+                  height: 48,
+                  decoration: BoxDecoration(
+                    color: p.brand,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Center(
+                    child: Text(
+                      _syncBusy
+                          ? 'Đang kết nối...'
+                          : (cfg.enabled
+                                ? 'Cập nhật & Đồng bộ'
+                                : 'Bật đồng bộ Realtime'),
+                      style: p.textStyle(
+                        size: 14,
+                        weight: FontWeight.w600,
+                        color: p.brandFg,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        const SizedBox(height: 16),
+
+        // 4. Collapsible 60-second Free Firebase Setup Guide
+        GestureDetector(
+          onTap: () => setState(() => _showFirebaseGuide = !_showFirebaseGuide),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: p.card,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Hướng dẫn tạo kho Firebase miễn phí (60 giây)',
+                      style: p.textStyle(size: 12.5, weight: FontWeight.w700),
+                    ),
+                    Icon(
+                      _showFirebaseGuide
+                          ? CupertinoIcons.chevron_up
+                          : CupertinoIcons.chevron_down,
+                      size: 14,
+                      color: p.muted,
+                    ),
+                  ],
+                ),
+                if (_showFirebaseGuide) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    '1. Vào console.firebase.google.com → tạo 1 Project mới (gói Spark miễn phí).\n'
+                    '2. Menu trái chọn Build → Realtime Database → Create Database (chọn Singapore).\n'
+                    '3. Copy đường link dạng https://...-default-rtdb.asia-southeast1.firebasedatabase.app dán vào ô URL phía trên.\n'
+                    '4. Sang tab Rules trong Realtime Database, dán bộ Rules khóa liệt kê thư mục gốc bên dưới rồi bấm Publish:',
+                    style: p.textStyle(size: 12, color: p.muted, height: 1.45),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: p.cardSub,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      firebaseRulesJson,
+                      style: p.textStyle(size: 11, color: p.text),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  GestureDetector(
+                    onTap: () async {
+                      await Clipboard.setData(
+                        const ClipboardData(text: firebaseRulesJson),
+                      );
+                      vm.showToast('Đã sao chép Firebase Rules');
+                    },
+                    child: Container(
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: p.accentSoft,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Center(
+                        child: Text(
+                          'Copy Firebase Rules',
+                          style: p.textStyle(
+                            size: 12,
+                            weight: FontWeight.w700,
+                            color: p.accent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ],
